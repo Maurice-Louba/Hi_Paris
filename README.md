@@ -9,7 +9,7 @@ Predicting the emotionality (valence & arousal) of parliamentary speeches
 
 ## Setup
 ```bash
-python3 -m venv .venv && .venv/bin/pip install pandas pyarrow scikit-learn lightgbm xgboost shap matplotlib seaborn openpyxl tabulate
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 Place the organisers' files in `../Hi!ckathon-Challenge/` (they are **not** versioned — confidential, rules art. 7 bis & 13), then:
 ```bash
