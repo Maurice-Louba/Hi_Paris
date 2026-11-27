@@ -1,0 +1,18 @@
+# --- Confidential challenge data (Règlement art. 7 bis & 13): NEVER commit ---
+data/
+*.csv
+*.parquet
+*.xlsx
+*.pdf
+*.tsv
+*.gz
+Hi!ckathon-Challenge/
+Hi!ckathon2026-Participants/
+submissions/
+
+# --- Environment / caches ---
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
