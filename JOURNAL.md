@@ -154,6 +154,161 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 
 ---
 
+### 4.4 Revirement : la tâche 1 est non supervisée — `src/task1_unsupervised.ipynb`
+
+**Confirmé par les organisateurs (28/11)** : il n'y a **pas de `y_train`**. La tâche 1 est un problème **non supervisé** ;
+la métrique est le **CCC de Lin** ; les cibles sont sur l'échelle **[-1, 1]** ; **10 soumissions maximum** pour tout le hackathon.
+
+**La métrique.** CCC = 2·cov(x, y) / (σx² + σy² + (μx − μy)²). Elle vaut 1 pour un accord parfait et 0 pour une prédiction constante.
+Contrairement à la corrélation, elle pénalise aussi **un décalage de moyenne** et **une mauvaise dispersion** :
+il faut deviner l'ordre des discours, mais aussi le niveau et l'étalement de la cible.
+
+**Conséquence.** Le pipeline supervisé (section 4.3) ne peut plus servir au leaderboard. Il reste dans le dépôt comme trace de la démarche.
+
+**Méthode retenue : des scores construits, chacun testant une hypothèse sur la cible.**
+Base : les moyennes NRC fournies (`nrc_V_mean`, `nrc_A_mean`), sur [0, 1] avec 0,5 = neutre (et 0,5 quand aucun mot n'est reconnu),
+ramenées sur [-1, 1] par `2x − 1`. Le nom des cibles (`*_chunks_weighted_mean` : moyenne pondérée de scores calculés par morceaux de texte)
+suggère une mesure de même nature.
+
+| Candidat | Construction | Hypothèse testée |
+|---|---|---|
+| **S1 — linéaire** | `2 × nrc_mean − 1` | La cible est une moyenne de scores lexicaux du même type. |
+| **S2 — aligné entre langues** | S1, en ramenant la moyenne des parlements français sur celle des parlements anglophones (décalage appris sur le train) | L'écart France / pays anglophones vient de la traduction et n'existe pas dans la cible. |
+| **S3 — facteur commun** | 1re composante d'une ACP sur 6 statistiques NRC par axe (moyenne, médiane, quantiles 10 et 90, parts de mots < 0,4 et > 0,6), recalée sur la moyenne et l'écart-type de S1 | Combiner plusieurs statistiques réduit le bruit d'une simple moyenne. |
+| **S4 — dispersion ×0,75 / ×1,5 / ×2** | S1 étiré ou resserré autour de sa moyenne | La cible est plus (ou moins) étalée que la moyenne NRC. |
+
+- Toutes les statistiques (décalages, standardisation, ACP) sont **apprises sur le train** puis appliquées au test.
+- Les discours sans aucun mot reconnu reçoivent 0 (neutre).
+- Les candidats sont d'abord **comparés entre eux sur le train** (CCC entre candidats) : deux candidats presque identiques ne valent pas deux soumissions.
+
+**Plan des 10 soumissions** (chaque soumission répond à une seule question ; décision d'équipe avant chacune) :
+#1 S1 (référence) → #2 S2 (écart entre langues ?) → #3 dispersion ×1,5 → #4 ×2 ou ×0,75 selon #3 → #5 S3 ou nouveau candidat →
+#6–8 améliorations dimanche matin → **#9–10 en réserve** pour la version finale.
+
+**Ce qu'on ne fait pas sans accord des organisateurs** : télécharger le lexique NRC VAD complet pour recalculer des scores par morceau de texte.
+L'article 7 bis interdit de reconstituer les cibles du test ; recalculer exactement leur formule pourrait être interprété ainsi. Question posée aux organisateurs.
+
+**Intérêt pour l'article** : valider une mesure d'émotion **sans vérité terrain** est en soi une question scientifique ;
+chaque soumission est une expérience contrôlée qui teste une hypothèse sur la construction de la cible.
+
+---
+
+### 4.5 Premiers résultats des candidats (Colab, 28/11) — avant toute soumission
+
+- Test de la fonction CCC : identique = 1 ; décalage de +0,3 = 0,88 ; même ordre mais 2 fois plus resserré = 0,80 ; constante = 0 → la métrique punit autant un mauvais niveau ou une mauvaise dispersion qu'un mauvais classement.
+- Discours sans aucun mot NRC (score neutre 0) : 6 597 dans le train, 1 798 dans le test.
+- ACP : la 1re composante explique 63 % (valence) et 65 % (arousal) de la variance des 6 statistiques NRC.
+- Niveaux (S1, train) : valence moyenne **+0,12** (écart-type 0,13), arousal moyen **−0,08** (écart-type 0,11) ; écart France / pays anglophones ≈ 0,05 en valence, ≈ 0,03 en arousal. Corrélation valence / arousal : 0,14.
+
+**CCC entre candidats (train)** — mesure à quel point deux soumissions apporteraient la même information :
+
+| Comparé à S1 | Valence | Arousal | Décision |
+|---|---|---|---|
+| S3 (ACP) | 0,985 | 0,988 | **Ne pas soumettre** : quasi identique à S1 |
+| S2 (aligné entre langues) | 0,957 | 0,983 | Informatif pour la **valence** ; peu utile pour l'arousal (écart entre langues faible) |
+| S4 ×0,75 | 0,960 | 0,960 | Informatif |
+| S4 ×1,5 | 0,930 | 0,925 | Informatif |
+| S4 ×2 | 0,824 | 0,806 | Très différent : à n'utiliser que si ×1,5 gagne |
+
+**Plateforme** : valence et arousal sont deux concours séparés ; le fichier d'exemple est le même pour les deux (`id` + les deux colonnes). Chaque concours note vraisemblablement sa colonne → **un même fichier peut tester une hypothèse sur la valence et une autre sur l'arousal**.
+
+**Plan de soumission retenu** :
+1. **#1 : S1** dans les deux concours (référence).
+2. **#2 : fichier combiné** — valence de S2 (l'écart entre langues est-il dans la cible ?) + arousal de S4 ×1,5 (la cible est-elle plus dispersée ?).
+3. Suite décidée selon les scores.
+
+---
+
+### 4.6 Soumission #1 : S1 obtient CCC = 0,06 (valence) et 0,01 (arousal)
+
+**Lecture.** Le CCC se décompose en CCC = ρ × C_b, où ρ est la corrélation (classement des discours) et C_b ≤ 1 l'accord
+d'échelle (moyenne et dispersion). Avec un seul score, on ne peut pas séparer les deux, mais on peut borner ρ :
+même si la cible était centrée sur 0 avec un écart-type de 0,4 (C_b ≈ 0,54), la corrélation de S1 avec la valence ne serait
+que d'environ 0,11. **Le problème principal est donc le signal, pas seulement l'échelle** : la cible n'est pas une simple
+moyenne lexicale NRC. Pour l'arousal (0,01), il n'y a pratiquement aucun lien.
+
+**Hypothèses** : la cible est probablement produite par un autre outil (par exemple un modèle appliqué à des morceaux du texte
+d'origine), donc sensible à autre chose que la présence de mots émotionnels isolés (tournures, négation, ponctuation, structure).
+
+**Conséquence** : ne plus dépenser de soumissions sur des variantes de NRC (S2, S3, S4 n'apporteraient presque rien).
+Prochaine soumission = **diagnostic** (séparer échelle et signal) et **nouveau signal** pour l'arousal.
+
+---
+
+### 4.7 Leaderboard intermédiaire (28/11, 10h54) et nouvelle hypothèse sur l'échelle
+
+- Meilleurs scores : **valence 0,32** (puis un groupe de 5 équipes à **0,27**) ; **arousal 0,21** (puis 4 équipes à **0,13**). Nous : 0,06 / 0,01.
+- Plusieurs équipes obtiennent exactement le même score dès 10h : signe d'une **approche simple et commune**.
+- **Hypothèse H_raw** : ces équipes ont soumis les moyennes NRC **brutes** (sur [0, 1]), sans les ramener sur [-1, 1].
+  En écrivant CCC = 2·b·cov / (b²·var(s) + σ² + (a + b·m − μ)²) pour une prédiction a + b·s, nos deux scores sont compatibles
+  avec une cible de moyenne ≈ 0,56 et d'écart-type ≈ 0,15 (valence), ≈ 0,46 et ≈ 0,09 (arousal), et une corrélation
+  ≈ 0,37 (valence) et ≈ 0,15 (arousal) avec NRC. Autrement dit : **la cible serait en pratique sur l'échelle de NRC** (malgré l'annonce [-1, 1]),
+  et notre conversion 2x − 1 a déplacé la moyenne d'environ 0,4 à 0,5, ce qui écrase le CCC.
+- **Test (soumission #2)** : `S0_raw` = `nrc_V_mean` et `nrc_A_mean` bruts. Prédiction si H_raw est vraie : ≈ 0,27 / ≈ 0,13.
+- **Si confirmé** : le CCC est maximal quand l'écart-type des prédictions égale celui de la cible ; NRC brut est trop resserré
+  (0,064 contre ≈ 0,15 estimé en valence) → étirer autour de la moyenne pourrait apporter environ +0,1 en valence.
+
+---
+
+### 4.8 Soumission #2 : NRC brut → CCC 0,27 (valence) et 0,13 (arousal) — hypothèse d'échelle confirmée
+
+- Résultat **exactement égal à la prédiction** de la section 4.7 : la cible est, en pratique, sur l'échelle de NRC brut
+  (moyenne ≈ 0,5), et non centrée sur 0. Notre conversion 2x − 1 de la soumission #1 coûtait 0,21 (valence) et 0,12 (arousal).
+- **Estimation de la cible** à partir des deux scores (2 équations, 3 inconnues : moyenne μ, écart-type σ, covariance ;
+  balayage de μ ± 0,06 autour de la moyenne NRC et de l'arrondi ± 0,005 des scores) :
+  - valence : σ ≈ 0,10–0,15, corrélation avec NRC ≈ 0,32–0,39 ;
+  - arousal : σ ≈ 0,05–0,10, corrélation avec NRC ≈ 0,15–0,21.
+- **Étirement optimal** : le CCC est maximal quand l'écart-type des prédictions égale celui de la cible ; NRC brut est trop
+  resserré (0,074 en valence, 0,057 en arousal). Facteur d'étirement b autour de la moyenne NRC, choisi pour être robuste
+  sur toutes les combinaisons plausibles (pas seulement la plus probable) :
+
+| Axe | b retenu | CCC attendu : min / médiane / max | Rappel NRC brut (b = 1) |
+|---|---|---|---|
+| Valence | **1,75** | 0,284 / **0,329** / 0,363 | 0,27 |
+| Arousal | **1,5** | 0,107 / **0,148** / 0,171 | 0,13 |
+
+- **Soumission #3 prévue** : `S3_stretch` (valence ×1,75, arousal ×1,5, centrés sur la moyenne NRC du test).
+  Son score donnera une 3e équation → μ et σ seront identifiés exactement pour la suite.
+
+---
+
+### 4.9 Évaluation des pistes pour améliorer le classement (sans étiquettes)
+
+**Méthode** : sans cible, on évalue chaque piste (1) par sa **redondance** avec NRC (corrélation de Spearman sur le train :
+une variable corrélée à 0,9 avec NRC n'apporte presque rien) et (2) par un **modèle de bruit** de la mesure NRC.
+
+**Constat majeur : la moyenne NRC d'un discours est surtout du bruit.**
+- Médiane : 23 mots reconnus par discours ; 10 % des discours en ont 3 ou moins ; **22–23 % des discours français ont ≤ 3 mots
+  reconnus** (contre 2–4 % au Royaume-Uni et aux États-Unis).
+- Décomposition de la variance entre discours (variance des mots à l'intérieur d'un discours / nombre de mots) :
+  **77 % de bruit en valence, 70 % en arousal** (fiabilité 0,23 et 0,30).
+- **Lissage bayésien empirique** : score = moyenne + n/(n + k) × (NRC − moyenne), avec n = nombre de mots reconnus et
+  k estimé sur les données (k ≈ 24 en valence, ≈ 17 en arousal). En simulation, la corrélation avec le « vrai » score lexical
+  passe de **0,49 à 0,69 (valence)** et de **0,55 à 0,73 (arousal)**. Le lissage agit surtout sur les discours français.
+- Gain attendu sur le leaderboard (si la cible suit la tendance lexicale réelle du discours) : corrélation ≈ 0,33 → ≈ 0,45
+  en valence, ≈ 0,15 → ≈ 0,20 en arousal. À vérifier : la cible elle-même peut être bruitée sur les discours très courts.
+
+**Autres pistes**
+
+| Piste | Redondance avec NRC | Verdict |
+|---|---|---|
+| Lissage bayésien de NRC | 0,94–0,97 (diffère justement là où NRC est bruité) | **Priorité 1** |
+| Écarts de niveau entre parlements (cible : France plus basse que NRC ne le dit, ou l'inverse ?) | — | Priorité 2 : une soumission suffit à le mesurer |
+| Valence : cadrage positif / négatif, remerciements (`en_*_frame`, `en_thanks`) | 0,18–0,23 | Information nouvelle → à mesurer |
+| Arousal : part de mots très activés (`ctx_high_arousal_fraction`), questions | 0,49 / 0,14 | Information nouvelle → à mesurer |
+| Parts de mots positifs / négatifs, mots extrêmes | 0,87–0,91 | Redondant : écarté |
+| Points d'exclamation, interruptions | ≈ 0 ; dépendent de la transcription (constat 5) | Écarté |
+
+**Mesurer une piste avec le leaderboard** : une fois la moyenne et l'écart-type de la cible connus (après la soumission #3),
+le score d'un candidat donne directement sa corrélation avec la cible. On peut ainsi mesurer 2 ou 3 variables, puis les combiner.
+Limites : chaque mesure coûte une soumission, l'arrondi à 0,01 limite la précision, et ajuster des poids sur le leaderboard
+intermédiaire risque le surapprentissage → au plus 2–3 poids, choisis pour des raisons théoriques, et méthode décrite dans l'article.
+
+**Plan des soumissions** : #3 étirement (en cours) → #4 lissage bayésien + étirement recalé → #5 écarts entre parlements ou mesure
+d'une nouvelle variable → #6–7 mesures → #8 combinaison → #9–10 réserve.
+
+---
+
 ## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
 
 **But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).
@@ -263,33 +418,81 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 
 ---
 
-## 8. Prochaines étapes
-
-- [x] ~~Récupérer `y_train`~~ : aucune étiquette ne sera fournie (section 9) ; tâche 1 non supervisée.
-- [ ] Corrélation de chaque cible avec `nrc_V_mean` / `nrc_A_mean` : cible lexicale ou non ? (oriente la suite du modèle)
-- [ ] Répéter l'évaluation du code : télécharger `inference/`, lancer `python src/predict.py --bundle … --input … --nrows 10000` sur une machine propre.
-- [ ] Refaire la comparaison des années train / vrai test (constat 1).
-- [ ] Lancer `task2_themes.ipynb` jusqu'à la section 10 ; ne retenir que les couples « robustes ».
-- [ ] Mesurer la précision du repérage sur `theme_examples.csv`.
-- [ ] Explicabilité SHAP par parlement (piste 3) : une seule figure.
-- [ ] Italie : appliquer le modèle de la tâche 1 (variante sans la variable parlement) pour une mesure commune aux cinq parlements.
-- [ ] Avant de rendre le dépôt public : nettoyer l'historique Git (C1).
-- [x] Choisir la question d'innovation : piste 2 + piste 1 (+ piste 3) — voir section 5 et `ARTICLE_PLAN.md`.
+**Statut après l'annonce « non supervisé » (28/11, après ces corrections)** : il n'y aura pas de `y_train` (section 4.4).
+- **Toujours valables** : C1, C2, C4 (prétraitement unique), C8, C9, C10, C12, C13, C14.
+- **Sans objet pour le leaderboard, conservés comme trace de la démarche** : C3 (`predict.py` d'un modèle supervisé), C5, C6, C7 (validation et modèle supervisés), C11 (bascule sur `y_train`).
+- **À adapter** : si l'évaluation du code de dimanche 16h (« prétraitement + inférence sur 10 000 lignes ») s'applique toujours, `predict.py` doit calculer nos scores non supervisés (S1, S2…) à la place du modèle LightGBM.
 
 ---
 
-## 9. Samedi 28/11, 10h30 — Pivot : tâche 1 non supervisée
+## 8. Prochaines étapes
 
-> Détail complet, hypothèses et formules : `docs/TACHE1_NON_SUPERVISEE.md`.
+- [x] ~~Récupérer `y_train`~~ → pas de `y_train` : tâche non supervisée, métrique CCC, échelle [-1, 1] (section 4.4) ; **20 soumissions au total** (§ 10.2).
+- [x] Choisir la question d'innovation : piste 2 + piste 1 (+ piste 3) — voir section 5 et `ARTICLE_PLAN.md`.
+- [ ] **Sécurité** : régénérer les codes de récupération concernés par la fuite C1 ; avant de rendre le dépôt public, nettoyer l'historique Git (sorties de `test.ipynb` dans les commits `3c07b4c` à `81b7de1`).
+- [ ] Plateforme HFactory : valence et arousal sont deux concours séparés (soumissions et leaderboards distincts, date limite dimanche 16h) → vérifier le format du fichier d'exemple de chaque concours et le nombre de soumissions par concours.
+- [x] Soumissions #1 (S1) et #2 (S2) faites (§ 4.6, 4.8).
+- [ ] **Priorité : lexique NRC VAD (§ 10)** — télécharger v2.1 + v1, `validate`, puis L1.
+- [x] ~~Usage du lexique NRC VAD~~ : **autorisé** ; 20 soumissions au total (§ 10.2).
+- [ ] Demander : évaluation du code toujours prévue pour une approche non supervisée ?
+- [ ] Adapter `predict.py` aux scores non supervisés si l'évaluation du code est maintenue.
+- [ ] Refaire la comparaison des années train / vrai test (constat 1).
+- [ ] Lancer `task2_themes.ipynb` jusqu'à la section 10 ; ne retenir que les couples « robustes ».
+- [ ] Mesurer la précision du repérage sur `theme_examples.csv`.
+- [ ] Tâche 2 : utiliser le meilleur score de la tâche 1 (selon le leaderboard) comme mesure d'émotion à la place du proxy brut.
+- [ ] Piste 3 (explicabilité) : à repenser sans modèle supervisé (quelles statistiques NRC portent le score ; robustesse du classement des thèmes selon le candidat).
+- [ ] Italie : appliquer le même score (S1/S2) pour une mesure commune aux cinq parlements.
+
+---
+
+## 9. Samedi 28/11, 10h30–12h — Tâche 1 non supervisée : corrections et hypothèses (complète les sections 4.4 à 4.9)
+
+> Détail des hypothèses, formules et modes : `docs/TACHE1_NON_SUPERVISEE.md`. Outil : `src/unsupervised.py` (équivalent en script de `task1_unsupervised.ipynb`, avec inférence seule pour l'évaluation du code).
 
 | # | Constat / problème | Décision | Pourquoi | Fichier |
 |---|---|---|---|---|
-| C15 | Les organisateurs annoncent : pas d'étiquettes (`y_train` ne sera pas fourni), métrique CCC de Lin, deux leaderboards (Valence, Arousal), classement final sur un autre sous-ensemble ; `y_test_sample.csv` = gabarit rempli de zéros | Abandon du supervisé pour la tâche 1 ; on construit des scores sans étiquette et on les cale sur l'échelle de NRC | Rien à apprendre sans cible ; le CCC punit autant l'échelle que le signal | `docs/TACHE1_NON_SUPERVISEE.md` |
-| C16 | S1 (NRC ramené sur −1 à 1) : 0,06 en valence | S2 = NRC brut sur 0 à 1 : 0,27 / 0,13, comme les autres équipes | Avec le CCC, une erreur d'échelle détruit le score même si le signal est bon | `submissions/` |
-| C17 | Écart-type de NRC très dépendant de la longueur (0,134 → 0,027) | Mode `length` (H1) : dispersion uniformisée par tranche de longueur, niveau de chaque tranche conservé | Le lexique est bruité sur les textes courts et écrasé sur les longs ; un modèle ne l'est pas | `src/unsupervised.py` |
-| C18 | « ! » dans 24 % des discours FR, ≈ 0 % UK/US ; arousal NRC insensible à l'emphase et classant la France sous UK/US ; une équipe passe de 0,13 à 0,52 en arousal | Mode `composite` (H8) : ½ lexique + ½ emphase | L'arousal d'un modèle de texte réagit à l'emphase | `src/unsupervised.py` |
-| C19 | Deux S3 en concurrence dans l'équipe (`S3_stretch` : étirement ; `S3_longueur` : longueur) | Un seul fichier par tour, une hypothèse par leaderboard ; l'étirement (H2) testé au tour 4 sur le meilleur signal ; plancher à 0 à ajouter à `S3_stretch` | Chaque leaderboard ne lit que sa colonne ; 10 envois seulement ; l'information d'échelle resservira pour tous les signaux | `docs/TACHE1_NON_SUPERVISEE.md` § 5 |
-| C20 | Le fichier de test local était encore l'échantillon de 10 000 lignes | Reconversion de `x_test_final.csv` (372 812 lignes) ; le script vérifie l'ordre des id contre le gabarit et refuse sinon | Le contrôle a bloqué une soumission fausse | `src/unsupervised.py` |
+| C15 | Pas d'étiquettes, CCC de Lin, deux leaderboards (Valence, Arousal) ; classement intermédiaire sur un sous-ensemble, classement final sur un autre ; `y_test_sample.csv` = gabarit rempli de zéros | Scores construits sans étiquette, calés sur l'échelle de la cible | Rien à apprendre sans cible ; le CCC punit autant l'échelle que le signal | `docs/TACHE1_NON_SUPERVISEE.md` |
+| C16 | S1 (2 × NRC − 1) : 0,06 en valence | S2 = NRC brut (0 à 1) : 0,27 / 0,13 (cf. § 4.8) | Une erreur d'échelle détruit le CCC même avec un bon signal | `submissions/` |
+| C17 | Écart-type de `nrc_V_mean` : 0,134 (≤ 5 mots) → 0,027 (> 100 mots) | Mode `length` (H1) : dispersion uniformisée par tranche de longueur. **Le lissage bayésien du § 4.9 traite le même problème avec une base plus solide (nombre de mots reconnus) : à préférer** | Bruit énorme sur les textes courts, écrasement vers la moyenne sur les longs | `src/unsupervised.py` |
+| C18 | « ! » dans 24 % des discours FR contre ≈ 0 % UK/US ; arousal NRC insensible à l'emphase (corr. 0,06) et classant la France sous UK/US ; une équipe passe de 0,13 à 0,52 en arousal | Mode `composite` (H8) : ½ lexique + ½ emphase. **Revient sur l'exclusion des exclamations du § 4.9** : l'inversion France / pays anglophones et le bond d'une autre équipe justifient de la tester | L'arousal d'un modèle de texte réagit à l'emphase | `src/unsupervised.py` |
+| C19 | Deux S3 concurrentes dans l'équipe (`S3_stretch`, `S3_longueur`) | Une hypothèse par leaderboard et par envoi (chaque leaderboard ne lit que sa colonne) → `submission_3_stretchV_emphA.csv` ; défaut à corriger : valeurs < 0 non planchées (min −0,42) | Économiser les soumissions sans mélanger les effets | § 4.9 |
+| C20 | Fichier de test local = ancien échantillon de 10 000 lignes | Reconversion de `x_test_final.csv` (372 812 lignes) ; les scripts refusent un fichier dont les id ne suivent pas le gabarit | Le contrôle a bloqué une soumission fausse | `src/unsupervised.py` |
+
+**Point de vigilance (§ 4.8)** : calculer « exactement » la moyenne et l'écart-type de la cible à partir des scores du leaderboard relève de la zone grise de l'art. 7 bis (v). Ne pas l'utiliser ni l'écrire ainsi dans l'article sans accord explicite des organisateurs.
+
+---
+
+## 10. Samedi 28/11, 12h20 — Tournant : lexique NRC VAD autorisé, 20 soumissions
+
+### 10.1 Ce qui a déclenché le changement
+- Leaderboard de 12h10 : **valence 0,83** (groupe 24, passé de 0,35 à 0,83 en une soumission), 0,66, 0,45 ; **arousal 0,70**, 0,65, 0,59.
+- Avec des variantes des variables NRC fournies (étirement, longueur, composites), le plafond réaliste est d'environ 0,35 (valence) et 0,2 (arousal). Un score de 0,83 signifie presque certainement que **la construction de la cible a été reproduite**.
+
+### 10.2 Réponses des organisateurs (28/11, 12h20)
+| Question | Réponse |
+|---|---|
+| Peut-on utiliser le lexique public **NRC VAD** pour recalculer des scores sur le texte ? | **Oui, autorisé** |
+| Nombre de soumissions | **20 au total** |
+
+### 10.3 Hypothèse de travail sur la cible
+- **Précision des organisateurs (Discord, 12h16)** : métrique = CCC de Lin, pas de `y_train`, **prédictions dans [0, 1]**. *(Le « [−1, 1] » des §§ 4.4 et 10 première version était faux ; cohérent avec S1 à 0,06 et S2 à 0,27.)* Ils demandent aussi de « ne pas supposer que I et E sont corrélés » (probablement les familles E et I du dictionnaire des variables, `tfidf_svd_*` / `char_tfidf_svd_*`, absentes des données : à confirmer).
+- `*_chunks_weighted_mean` = lexique NRC VAD appliqué à des **morceaux** du texte, puis **moyenne pondérée** des morceaux.
+- **Version inconnue : v1 (2018, ≈ 20 000 mots, échelle 0 à 1) ou v2.1 (2025, plus de 55 000 mots et expressions, échelle −1 à 1 ramenée sur 0 à 1).** Indice en faveur d'une différence avec les variables fournies : pour les discours anglais, la moyenne v1 sur le texte entier *est* `nrc_V_mean` ; si la cible était cela, NRC brut dépasserait largement 0,27. La cible diffère donc par la version du lexique (v2.1 ?), par le texte utilisé (original plutôt que traduction pour la France ?) ou par le découpage et la pondération des morceaux.
+- Les discours font au plus ≈ 420 mots : avec des morceaux de 512 mots, chaque discours tient en un seul morceau et la cible = moyenne sur le texte entier.
+- Licence du lexique : usage non commercial (recherche, enseignement). **Il n'est pas versionné** (dossier `Hi!ckathon-Challenge/lexiques/`, hors du dépôt).
+
+### 10.4 Outil : `src/lexicon_scores.py`
+- `validate` : avec la **v1**, sur les discours anglais, notre calcul doit retrouver `nrc_V_mean` / `nrc_A_mean` (corrélation > 0,95, écart moyen < 0,01). Valide le découpage en mots **sans dépenser de soumission**.
+- `predict` : lexique anglais pour Communes et Congrès (avec expressions de plusieurs mots), traductions françaises pour Assemblée et Sénat (si fournies par le lexique), options de découpage :
+  `--chunk none | sentence | tokens:N` · `--weight tokens | hits` · `--empty neutral | skip` · `--scale native | minus1to1 | zero1to1`.
+- Testé sur données de démonstration (≈ 3 000 discours/s) ; contrôle bloquant des id et en-têtes du gabarit.
+
+### 10.5 Plan
+1. Télécharger v2.1 et v1 depuis `saifmohammad.com/WebPages/nrc-vad.html` ; repérer le fichier de traductions (colonne française).
+2. `validate` avec la v1 (aucune soumission).
+3. **L1** : v2.1 ramenée sur [0, 1] (`--scale zero1to1`), texte entier (`--chunk none --weight hits --empty skip`), traductions FR. **L2** si besoin : même chose avec la v1. Si le score est très élevé : cible trouvée. Sinon, variantes de découpage (phrases, fenêtres de 64/128 mots, poids, morceaux vides), une par soumission.
+4. **La soumission #3 prévue (`submission_3_stretchV_emphA.csv`) est suspendue** : si L1 fonctionne, elle n'apporte plus rien.
+5. Budget : 2 soumissions utilisées sur 20.
 
 ---
 
@@ -300,6 +503,11 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 | 2026-11-28 | Pipeline Colab tâche 1 : chargement des Parquet et contrôles | Train : 869 896 × 218; test : 372 812 × 218; 217 variables chargées; IDs test alignés sur le gabarit | — | Cibles du gabarit : `valence_chunks_weighted_mean`, `arousal_chunks_weighted_mean`. `y_train.csv` absent : entraînement, CV, métriques et soumission non exécutés. TF-IDF/SVD désactivé. |
 | 2026-11-28 | Pipeline tâche 1 complété (mode rapide, reprise, scores par parlement) ; notebook tâche 2 (repérage des thèmes) écrit | — | — | En attente de `y_train` ; notebooks à exécuter sur Colab |
 | 2026-11-28 | Corrections C1–C14 (validation groupée, Ridge TF-IDF hors pli, réentraînement final, `predict.py`, régressions v2 tâche 2) | Testé sur données de démonstration | — | Pipeline prêt pour `y_train` ; scores réels à venir |
-| 2026-11-28 10:45 | S1 : NRC × 2 − 1 (échelle −1 à 1) | — | V 0,06 | Erreur d'échelle (C16) |
-| 2026-11-28 11:07 | S2 : NRC brut (0 à 1) | — | V 0,27 · A 0,13 | Base confirmée |
-| 2026-11-28 11:55 | S3 : valence `length` (H1), arousal `composite` (H8) | — | à venir | Voir `docs/TACHE1_NON_SUPERVISEE.md` § 7 |
+| 2026-11-28 | Organisateurs : tâche 1 non supervisée, CCC, [-1, 1], 10 soumissions. Notebook `task1_unsupervised.ipynb` écrit (candidats S1–S4) | — | — | À lancer sur Colab ; soumission #1 = S1 |
+| 2026-11-28 | `task1_unsupervised.ipynb` exécuté : 6 candidats ; S3 ≈ S1 (CCC 0,985–0,988) écarté | CCC entre candidats (train) | — | Soumission #1 = S1 dans les deux concours |
+| 2026-11-28 | **Soumission #1 : S1 (NRC linéaire)** dans les deux concours | — | **CCC valence 0,06 · arousal 0,01** | Très faible : la moyenne NRC n'est pas (ou très peu) la cible. Voir analyse section 4.6 |
+| 2026-11-28 | Analyse du leaderboard : hypothèse « cible sur l'échelle NRC [0, 1] » | — | — | Soumission #2 prévue : S0_raw (NRC brut) |
+| 2026-11-28 11h | **Soumission #2 : S0_raw (NRC brut)** | — | **CCC valence 0,27 · arousal 0,13** | Hypothèse d'échelle confirmée ; #3 = étirement ×1,75 / ×1,5 |
+| 2026-11-28 12h | **Soumission #3 (décision)** : fichier combiné `submission_3_stretchV_emphA.csv` — valence = NRC étiré ×1,75 (test d'échelle H3), arousal = composite emphase de Malik non étiré (test de signal H8) | — | à venir | Une hypothèse par axe ; #4 prévue : lissage par cellule (valence) + meilleur arousal |
+| 2026-11-28 12h10 | Leaderboard : 0,83 (V) / 0,70 (A) en tête | — | — | Reproduction probable de la construction de la cible (§ 10.1) |
+| 2026-11-28 12h20 | Organisateurs : **NRC VAD autorisé**, **20 soumissions** au total, **prédictions dans [0, 1]** ; soumission #3 suspendue | — | — | Nouvel outil `src/lexicon_scores.py` ; plan L1 (§ 10.5) |

@@ -2,7 +2,9 @@
 
 > Document de travail à relire par l'équipe. Chaque affirmation chiffrée indique d'où elle vient.
 > Code : `src/unsupervised.py`. Historique des décisions : `JOURNAL.md`, sections 7 et 9.
-> Dernière mise à jour : samedi 28/11, 11h55.
+> Dernière mise à jour : samedi 28/11, 12h25.
+>
+> **⚠️ Mise à jour 12h20 : le lexique NRC VAD est autorisé et le budget est de 20 soumissions. Les prédictions doivent être dans [0, 1] (organisateurs, 12h16). La priorité devient le recalcul de la cible avec `src/lexicon_scores.py` (voir `JOURNAL.md` § 10). Les hypothèses ci-dessous (H1 à H8) deviennent le plan de repli.**
 
 ## 1. Ce qui a changé samedi matin
 
@@ -85,7 +87,7 @@ Dans tous les modes, le score standardisé `z` (borné à ±4) est remis à l'é
 |---|---|---|---|---|---|---|---|
 | S1 | ≈ 10h45 | `submission_S1_linear.csv` | 2 × NRC − 1 | 2 × NRC − 1 | 0,06 | — | Échelle −1 à 1 fausse |
 | S2 | 11h07 | `submission_S2_nrc_raw.csv` | NRC brut | NRC brut | 0,27 | 0,13 | Base confirmée, identique aux autres équipes |
-| S3 | à venir | `submission_S3_lenV_emphA.csv` | `length` (H1) | `composite` (H8) | | | |
+| S3 | suspendue | `submission_3_stretchV_emphA.csv` | étirement ×1,7 | `composite` (H8) | | | Suspendue (§ 10 du journal) |
 
 Repères des autres équipes (11h37) : valence 0,43 (1er), 0,38, 0,35 ; arousal 0,52 (1er), 0,32, 0,24.
 
