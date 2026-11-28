@@ -75,6 +75,17 @@ def fit(g: np.ndarray, Q: np.ndarray, s: np.ndarray) -> dict:
 
 def main():
     files = sys.argv[1:]
+    if not files:
+        raise SystemExit("usage: python -m src.hypotheses.fingerprint submissions/<file>.csv [...]")
+    missing = [f for f in files if not (ROOT / f).exists() and not __import__("os").path.exists(f)]
+    if missing:
+        import difflib
+        names = [p.name for p in SUB.glob("*.csv")]
+        for f in missing:
+            close = difflib.get_close_matches(f.split("/")[-1], names, n=3, cutoff=0.3)
+            print(f"file not found: {f}" + (f"  -> did you mean: {', '.join(close)}" if close else ""))
+        print(f"available files: ls {SUB.relative_to(ROOT)}/")
+        raise SystemExit(1)
     for dim in ("V", "A"):
         Q, s = past_matrix(dim)
         print(f"\n=== {dim} ({len(s)} scores)")
