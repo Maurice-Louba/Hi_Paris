@@ -140,4 +140,5 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 
 | Date / heure | Expérience | Validation (RMSE / R²) | Leaderboard | Commentaire |
 |---|---|---|---|---|
+| 2026-11-28 | Pipeline Colab tâche 1 : chargement des Parquet et contrôles | Train : 869 896 × 218; test : 372 812 × 218; 217 variables chargées; IDs test alignés sur le gabarit | — | Cibles du gabarit : `valence_chunks_weighted_mean`, `arousal_chunks_weighted_mean`. `y_train.csv` absent : entraînement, CV, métriques et soumission non exécutés. TF-IDF/SVD désactivé. |
 | — | — | — | — | En attente de la cible |
