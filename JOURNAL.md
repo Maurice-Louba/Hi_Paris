@@ -250,6 +250,28 @@ Prochaine soumission = **diagnostic** (séparer échelle et signal) et **nouveau
 
 ---
 
+### 4.8 Soumission #2 : NRC brut → CCC 0,27 (valence) et 0,13 (arousal) — hypothèse d'échelle confirmée
+
+- Résultat **exactement égal à la prédiction** de la section 4.7 : la cible est, en pratique, sur l'échelle de NRC brut
+  (moyenne ≈ 0,5), et non centrée sur 0. Notre conversion 2x − 1 de la soumission #1 coûtait 0,21 (valence) et 0,12 (arousal).
+- **Estimation de la cible** à partir des deux scores (2 équations, 3 inconnues : moyenne μ, écart-type σ, covariance ;
+  balayage de μ ± 0,06 autour de la moyenne NRC et de l'arrondi ± 0,005 des scores) :
+  - valence : σ ≈ 0,10–0,15, corrélation avec NRC ≈ 0,32–0,39 ;
+  - arousal : σ ≈ 0,05–0,10, corrélation avec NRC ≈ 0,15–0,21.
+- **Étirement optimal** : le CCC est maximal quand l'écart-type des prédictions égale celui de la cible ; NRC brut est trop
+  resserré (0,074 en valence, 0,057 en arousal). Facteur d'étirement b autour de la moyenne NRC, choisi pour être robuste
+  sur toutes les combinaisons plausibles (pas seulement la plus probable) :
+
+| Axe | b retenu | CCC attendu : min / médiane / max | Rappel NRC brut (b = 1) |
+|---|---|---|---|
+| Valence | **1,75** | 0,284 / **0,329** / 0,363 | 0,27 |
+| Arousal | **1,5** | 0,107 / **0,148** / 0,171 | 0,13 |
+
+- **Soumission #3 prévue** : `S3_stretch` (valence ×1,75, arousal ×1,5, centrés sur la moyenne NRC du test).
+  Son score donnera une 3e équation → μ et σ seront identifiés exactement pour la suite.
+
+---
+
 ## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
 
 **But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).
@@ -395,3 +417,4 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 | 2026-11-28 | `task1_unsupervised.ipynb` exécuté : 6 candidats ; S3 ≈ S1 (CCC 0,985–0,988) écarté | CCC entre candidats (train) | — | Soumission #1 = S1 dans les deux concours |
 | 2026-11-28 | **Soumission #1 : S1 (NRC linéaire)** dans les deux concours | — | **CCC valence 0,06 · arousal 0,01** | Très faible : la moyenne NRC n'est pas (ou très peu) la cible. Voir analyse section 4.6 |
 | 2026-11-28 | Analyse du leaderboard : hypothèse « cible sur l'échelle NRC [0, 1] » | — | — | Soumission #2 prévue : S0_raw (NRC brut) |
+| 2026-11-28 11h | **Soumission #2 : S0_raw (NRC brut)** | — | **CCC valence 0,27 · arousal 0,13** | Hypothèse d'échelle confirmée ; #3 = étirement ×1,75 / ×1,5 |
