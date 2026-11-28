@@ -443,6 +443,41 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 
 ---
 
+## 11. Samedi 28/11, 11h30–13h — Reconstruction de la cible avec le lexique NRC VAD (branche `maurice`)
+
+> Suit la section 10 (branche `corrections-28-11` : lexique NRC VAD autorisé, 20 soumissions, prédictions dans [0, 1]).
+> Code : `src/data_quality.py`, `src/emotion_score.py`, `src/leaderboard.py`, `src/lexicon_score.py`. Aucune soumission dépensée pour ces constats.
+
+### 11.1 Méthode : tester une hypothèse sur la cible sans soumission
+Nos deux soumissions notées sont deux transformations connues de NRC : S2 = `nrc_mean` brut, S1 = `2 × nrc_mean − 1`.
+Si une hypothèse H était la cible, on peut **calculer exactement** le CCC que S2 et S1 auraient dû obtenir, en comparant ces
+fichiers à H. H est **compatible** si les deux valeurs calculées retombent sur les scores affichés
+(valence 0,27 / 0,06 ; arousal 0,13 / 0,01). On n'estime que la construction de la cible, jamais une valeur individuelle.
+Limite : avec deux scores arrondis à 0,01, plusieurs hypothèses peuvent être compatibles ; un test parmi beaucoup peut réussir par hasard.
+
+### 11.2 Constats
+| # | Constat | Chiffres | Conséquence |
+|---|---|---|---|
+| M1 | **Les variables fournies sont calculées avec NRC VAD v2.1** (ramenée sur [0, 1]), pas la v1 | Recalcul sur les discours anglais : v1 → corrélation 0,79 avec `nrc_V_mean` (3 % de valeurs exactes) ; v2.1 avec expressions de plusieurs mots → **0,98** | Le plan L1 (§ 10.5 : moyenne v2.1 sur le texte entier) reproduit presque S2 : si c'était la cible, S2 aurait obtenu **0,67** au lieu de 0,27 → **L1 n'est pas la cible** (≈ 0,22 en valence si on la soumet) |
+| M2 | **Valence ≈ `nrc_V_q90`** (90ᵉ percentile des mots du discours, variable fournie) | Si cible = `nrc_V_q90` : S2 → **0,276**, S1 → **0,061** (observé 0,27 / 0,06) ; seule variable naturelle compatible parmi 214 ; moyenne 0,72, écart-type 0,11 | La cible de valence porte sur les **mots les plus chargés**, pas sur la moyenne ; cohérent avec le 0,83 d'une autre équipe |
+| M3 | **Arousal ≈ morceaux de 10 mots, 90ᵉ percentile par morceau, moyenne pondérée par le nombre de mots reconnus**, calculé sur le **texte d'origine** (français compris) | Si cible = cette recette : S2 → **0,124**, S1 → **0,011** (observé 0,13 / 0,01) ; la même recette calculée sur la traduction (variables fournies pour la France) donnerait 0,35 : incompatible | Cohérent avec le nom `*_chunks_weighted_mean` ; preuve plus fragile qu'en valence (notre calcul sur le français n'est corrélé qu'à 0,23 avec la variable fournie) |
+| M4 | Choix robuste parmi les variantes compatibles (taille des morceaux, percentile, pondération ; échantillon de 40 000 discours) | Arousal : **11 variantes compatibles** ; notre recette (10 mots, q90, pondérée) est la plus robuste : CCC **0,87 au pire, 0,94 en moyenne** si la cible est l'une d'elles. Valence : **3 compatibles** (`nrc_V_q90`, deux variantes à 8 mots) ; `nrc_V_q90` colle le mieux | On garde ces deux recettes pour la soumission ; variante 8 mots en réserve pour la valence |
+| M5 | Bruit de NRC sur les discours courts (avant le lexique) | 1 mot reconnu : écart-type de la valence 0,17–0,22, contre 0,027 pour 50 mots et plus ; ≈ 78 % (V) / 71 % (A) de bruit ; 38–43 % des discours français < 10 mots | Lissage bayésien empirique **par groupe de discours semblables** (parlement × longueur × nombre de mots reconnus), `src/emotion_score.py` ; le lissage vers la moyenne du parlement et la standardisation par longueur font **moins bien** que NRC brut en simulation. Utile seulement si la cible n'est pas reconstruite (M2–M3) |
+| M6 | Calage sur le leaderboard (`src/leaderboard.py`) | En simulation, fiable avec ≥ 3 décimales ; avec 2 décimales, erreur jusqu'à 0,08 sur la moyenne de la cible | Non utilisé ; rendu inutile si M2–M3 se confirment |
+
+### 11.3 Soumission proposée : `submissions/sub_L_q90V_chunk10A.csv`
+- **Valence** = `nrc_V_q90` (variable fournie). **Arousal** = recette M3 (`src/lexicon_score.py`, colonne `A_chunk10_q90`). Valeurs dans [0, 1].
+- **Estimation (si la cible fait partie des recettes compatibles)** : valence ≈ 0,66 à 1,0 (≈ 1,0 si c'est bien `nrc_V_q90`) ; arousal ≈ 0,87 à 0,94.
+  Si les hypothèses sont fausses, les scores peuvent retomber à 0,1–0,2 (valence) et ≈ 0 (arousal).
+- **Règle de décision après le score** : valence < 0,8 → tester la variante à 8 mots ; arousal > 0,85 → affiner le calcul sur le français ; arousal ≈ 0 → revenir à l'emphase (H8).
+
+### 11.4 Lexique : licence et reproductibilité
+- NRC VAD v2.1 (Mohammad, 2025) et v1 avec traductions (Mohammad, 2018), téléchargés depuis `saifmohammad.com/WebPages/nrc-vad.html`.
+  Usage non commercial autorisé ; **redistribution interdite** → fichiers dans `data/lexicons/` (non versionné). À citer dans l'article.
+- Français : mot français → mot anglais (table de la v1) → score v2.1 (score v1 si le mot anglais n'est pas dans la v2.1) ; élisions gérées (« l'emploi » → « emploi »).
+
+---
+
 ## Journal des résultats
 
 | Date / heure | Expérience | Validation (RMSE / R²) | Leaderboard | Commentaire |
@@ -455,3 +490,5 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 | 2026-11-28 | **Soumission #1 : S1 (NRC linéaire)** dans les deux concours | — | **CCC valence 0,06 · arousal 0,01** | Très faible : la moyenne NRC n'est pas (ou très peu) la cible. Voir analyse section 4.6 |
 | 2026-11-28 | Analyse du leaderboard : hypothèse « cible sur l'échelle NRC [0, 1] » | — | — | Soumission #2 prévue : S0_raw (NRC brut) |
 | 2026-11-28 11h | **Soumission #2 : S0_raw (NRC brut)** | — | **CCC valence 0,27 · arousal 0,13** | Hypothèse d'échelle confirmée ; #3 = étirement ×1,75 / ×1,5 |
+| 2026-11-28 12h | Audit de qualité (`src/data_quality.py`) et lissage par groupes de discours semblables (`src/emotion_score.py`, C20+) | Simulation : valence ≈ 0,44, arousal ≈ 0,21 si calé sur l'échelle NRC | — | Branche `maurice` ; dépassé par la reconstruction de la cible (§ 11) |
+| 2026-11-28 13h | Reconstruction de la cible avec NRC VAD (§ 11) : valence = `nrc_V_q90`, arousal = morceaux de 10 mots, q90 | Compatible avec S1/S2 (0,276 / 0,061 et 0,124 / 0,011) ; arousal robuste 0,87–0,94 | à venir | Fichier `sub_L_q90V_chunk10A.csv` (branche `maurice`) |
