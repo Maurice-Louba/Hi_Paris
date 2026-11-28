@@ -96,7 +96,7 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 
 ---
 
-## 3. Modèle de base — `src/baseline.py` *(écrit, test sur échantillon en attente)*
+## 3. Modèle de base — `src/baseline.py` *(repris et complété dans `src/task1_pipeline.ipynb`, section 4.3)*
 
 ### Choix et justifications
 | Choix | Pourquoi |
@@ -116,21 +116,89 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 
 ---
 
-## 4. Organisation et outillage
+## 4. Samedi 28/11 — Nouvelles données et pipeline Colab
+
+### 4.1 Fichiers publiés par les organisateurs le 28/11 au matin
+| Fichier | Contenu | Usage |
+|---|---|---|
+| `x_test_final.csv` | **Vrai jeu de test** : 372 812 discours, mêmes 218 colonnes que le train | Prédictions du leaderboard |
+| `y_test_zero.csv` | **Gabarit de soumission** : `id`, `valence_chunks_weighted_mean`, `arousal_chunks_weighted_mean` (ids à partir de 869 896) | Format exact du fichier à soumettre |
+| `x_Italia.csv` | Discours du Parlement italien, mêmes variables, **sans `id` ni `source`** | Comparaison internationale (tâche 2) |
+| `dictionnaire_thematiques_parlement.xlsx` | 10 thèmes × 50 termes, en FR / EN / IT, avec type (mot / expression) et polysémie | Repérage des thèmes (tâche 2) |
+
+- **Les cibles sont connues** : `valence_chunks_weighted_mean` et `arousal_chunks_weighted_mean`.
+  Leur nom suggère un score calculé par morceaux (*chunks*) de texte puis moyenné avec pondération : à confirmer auprès des organisateurs pour la section méthode.
+- **Toujours manquants** : `y_train` et la métrique officielle.
+
+### 4.2 Incident : fichier d'entraînement tronqué
+- Le `x_train_final.csv` re-téléchargé le 28/11 ne faisait que 100 Mo (51 177 lignes, sans en-tête, dernière ligne coupée) au lieu de 2 Go : téléchargement incomplet.
+- Vérification : les lignes présentes sont identiques à celles du fichier de la veille (même `id`, mêmes valeurs) → seules les données manquent, rien n'a changé.
+- `data/train.parquet`, issu du fichier complet de la veille, est resté valide (869 896 lignes).
+- **Leçon** : contrôler systématiquement le nombre de lignes et de colonnes après chaque téléchargement ou conversion, et ne jamais reconvertir à partir d'un fichier non vérifié.
+
+### 4.3 Pipeline de la tâche 1 sur Colab — `src/task1_pipeline.ipynb`
+Écrit par l'équipe à partir de `baseline.py`, puis complété :
+
+| Ajout | Pourquoi |
+|---|---|
+| **Contrôles d'entrée** : ids uniques, schémas train/test identiques, ordre des ids du test égal à celui du gabarit | Une soumission mal alignée donne un score nul sans message d'erreur. |
+| **Mode rapide** (`QUICK = True`) : 150 000 discours équilibrés par parlement, 1 pli de validation, `learning_rate = 0.1` | Colab gratuit n'a que 2 cœurs : la validation complète (5 plis × 2 cibles sur 870 000 discours) peut durer plusieurs heures. Le mode rapide donne un premier score et une première soumission en une dizaine de minutes. |
+| **Sauvegarde de chaque pli** sur le Drive, reprise automatique | Les sessions Colab se coupent ; sans sauvegarde, une coupure fait perdre des heures de calcul. Le dossier de sauvegarde dépend de la configuration, pour ne jamais mélanger des plis calculés avec des réglages différents. |
+| **Scores par parlement** en plus du score global | Un modèle peut être bon en moyenne et mauvais sur une chambre (constats 3 à 5). |
+| **`y_train` accepté sans colonne `id`** (lignes dans l'ordre du train) | Le format de `y_train` n'est pas encore connu. |
+| **Features texte allégées et mises en cache** (mots seuls, 10 000 termes, 32 composantes SVD) | Le TF-IDF avec bigrammes sur 870 000 textes peut saturer les 12 Go de RAM de Colab ; le cache évite de le recalculer à chaque session. Le vocabulaire est appris sur le train seulement (pas de fuite du test). |
+| `max_bin = 127`, journal de l'entraînement toutes les 200 itérations | Entraînement plus rapide ; on voit que le calcul avance. |
+
+- **Exécution Colab du 28/11** : toutes les étapes de contrôle passent (train 869 896 × 218, test 372 812 × 218, 217 variables, ids du test alignés sur le gabarit). L'entraînement s'arrête proprement faute de `y_train`, sans produire de faux résultat.
+
+---
+
+## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
+
+**But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).
+
+### Méthode et justifications
+| Choix | Pourquoi |
+|---|---|
+| **Dictionnaire fourni par les organisateurs**, pas de modèle de thèmes appris | Autorisé (pas de modèle pré-entraîné), transparent, identique dans les trois langues, et c'est la grille attendue par la piste 1. |
+| **Normalisation** : minuscules, accents retirés, apostrophes unifiées | « Sécurité sociale » et « securite sociale » doivent correspondre ; les transcriptions ne sont pas homogènes. |
+| **Correspondance sur mots entiers** ; les expressions tolèrent plusieurs espaces | Évite les faux positifs à l'intérieur d'autres mots. |
+| **Pas de lemmatisation** | Le dictionnaire liste déjà les variantes utiles (« retraite », « retraites ») ; un lemmatiseur serait un modèle pré-entraîné de plus. |
+| **Règle de présence** : au moins 1 terme non polysémique, ou au moins 2 occurrences du thème | Les termes marqués polysémiques (« budget », « climat », « santé »…) ont d'autres sens : un seul, isolé, ne suffit pas à dire que le discours porte sur le thème. |
+| **Intensité** = (occurrences non polysémiques + 0,5 × polysémiques) pour 1 000 mots | Compare des discours de longueurs très différentes. |
+| **Langue déduite du parlement** (FR : Assemblée, Sénat ; EN : Communes, Congrès ; IT : Italie) | Le dictionnaire n'a pas de colonne allemande : l'Allemagne ne pourra pas être couverte de cette façon. |
+| **Émotionnalité provisoire** = `nrc_V_mean` / `nrc_A_mean` **standardisés dans chaque parlement** | Les niveaux bruts ne se comparent pas d'une langue à l'autre (constat 3) ; on compare les thèmes entre eux à l'intérieur d'un parlement. À remplacer par les vraies cibles dès que `y_train` arrive. |
+| **« Au-delà du thème »** = pente annuelle du thème − pente de l'ensemble des discours du même parlement | Une hausse propre au thème ne doit pas être confondue avec une hausse générale du parlement. Seuls les couples (thème, parlement) avec au moins 500 discours sur 5 années sont gardés. |
+| **Aucun extrait de discours dans les sorties du notebook** ; les exemples de vérification vont dans un fichier sur le Drive | Le notebook est commité sur GitHub : il ne doit contenir aucune donnée confidentielle (articles 7 bis et 13). |
+
+### Limites connues
+- Liste fermée de termes : des discours sur un thème mais formulés autrement sont manqués (faux négatifs).
+- Un terme peut apparaître dans une simple énumération (faux positifs) → **précision à mesurer à la main** sur `theme_examples.csv` (5 exemples par thème et par parlement).
+- Les traductions EN / IT d'un même terme n'ont pas forcément la même fréquence d'usage : les taux de couverture ne sont pas strictement comparables entre langues.
+- Les pentes décrivent une corrélation avec le temps, pas une cause ; la rupture de transcription du Sénat en 2002 (constat 4) peut créer une fausse tendance.
+
+### Résultats
+*À compléter après l'exécution sur Colab : couverture par thème, précision du repérage, thèmes dont l'émotionnalité monte le plus vite.*
+
+---
+
+## 6. Organisation et outillage
 
 - **Dépôt** : GitHub privé `Maurice-Louba/Hi_Paris`, branche `main`.
 - **Ce qui est versionné** : code (`src/`), README, journal, tableaux et graphiques agrégés.
 - **Ce qui ne l'est jamais** (`.gitignore`) : CSV, parquet, fichiers Excel/PDF des organisateurs, prédictions (`submissions/`), environnement virtuel.
   **Pourquoi** : articles 7 bis et 13 (confidentialité) ; GitHub refuse les fichiers > 100 Mo ; le dépôt sera rendu public à la fin (article 10) et un fichier une fois commité reste dans l'historique.
-- **Partage des données dans l'équipe** : chacun télécharge le Drive des organisateurs puis lance `src/convert_to_parquet.py`.
+- **Partage des données dans l'équipe** : chacun télécharge le Drive des organisateurs puis lance `src/convert_to_parquet.py` ; les notebooks Colab lisent les parquet dans `MyDrive/team5/data/`.
+- **Exécution** : les notebooks sont lancés sur Colab ; les sorties commitées ne doivent contenir aucun extrait de discours.
 
 ---
 
-## 5. Prochaines étapes
+## 7. Prochaines étapes
 
-- [ ] Tester `baseline.py` en mode démo sur 100 000 discours.
-- [ ] Récupérer `y_train` et la métrique officielle (HFactory) → premier score réel et première soumission.
-- [ ] Ajouter TF-IDF + réduction de dimension (SVD) sur `clean_text`.
+- [ ] Récupérer `y_train` et la métrique officielle (HFactory) → premier score réel en mode rapide, puis première soumission.
+- [ ] Lancer `task2_themes.ipynb` sur Colab ; mesurer la précision du repérage sur `theme_examples.csv`.
+- [ ] Refaire les analyses de la tâche 2 avec les vraies cibles une fois `y_train` disponible.
+- [ ] Activer les features texte (TF-IDF + SVD) et mesurer le gain par rapport au modèle sans texte.
 - [ ] Explicabilité SHAP, globale et par parlement (piste 3).
 - [ ] Choisir et figer la question d'innovation (recommandation : piste 2, comparer les parlements, + piste 3).
 
@@ -141,4 +209,4 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 | Date / heure | Expérience | Validation (RMSE / R²) | Leaderboard | Commentaire |
 |---|---|---|---|---|
 | 2026-11-28 | Pipeline Colab tâche 1 : chargement des Parquet et contrôles | Train : 869 896 × 218; test : 372 812 × 218; 217 variables chargées; IDs test alignés sur le gabarit | — | Cibles du gabarit : `valence_chunks_weighted_mean`, `arousal_chunks_weighted_mean`. `y_train.csv` absent : entraînement, CV, métriques et soumission non exécutés. TF-IDF/SVD désactivé. |
-| — | — | — | — | En attente de la cible |
+| 2026-11-28 | Pipeline tâche 1 complété (mode rapide, reprise, scores par parlement) ; notebook tâche 2 (repérage des thèmes) écrit | — | — | En attente de `y_train` ; notebooks à exécuter sur Colab |
