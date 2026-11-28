@@ -235,7 +235,7 @@ Prochaine soumission = **diagnostic** (séparer échelle et signal) et **nouveau
 
 ---
 
-### 4.8 Leaderboard intermédiaire (28/11, 10h54) et nouvelle hypothèse sur l'échelle
+### 4.7 Leaderboard intermédiaire (28/11, 10h54) et nouvelle hypothèse sur l'échelle
 
 - Meilleurs scores : **valence 0,32** (puis un groupe de 5 équipes à **0,27**) ; **arousal 0,21** (puis 4 équipes à **0,13**). Nous : 0,06 / 0,01.
 - Plusieurs équipes obtiennent exactement le même score dès 10h : signe d'une **approche simple et commune**.
