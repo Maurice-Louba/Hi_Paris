@@ -156,6 +156,8 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 
 ### 4.4 Revirement : la tâche 1 est non supervisée — `src/task1_unsupervised.ipynb`
 
+> *Mise à jour 28/11, 12h20 (§ 10.2) : prédictions attendues dans **[0, 1]** (et non [−1, 1]), **20 soumissions** au total (et non 10), lexique NRC VAD **autorisé**. Texte ci-dessous conservé comme trace.*
+
 **Confirmé par les organisateurs (28/11)** : il n'y a **pas de `y_train`**. La tâche 1 est un problème **non supervisé** ;
 la métrique est le **CCC de Lin** ; les cibles sont sur l'échelle **[-1, 1]** ; **10 soumissions maximum** pour tout le hackathon.
 
@@ -430,6 +432,7 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 - [x] ~~Récupérer `y_train`~~ → pas de `y_train` : tâche non supervisée, métrique CCC, échelle [-1, 1] (section 4.4) ; **20 soumissions au total** (§ 10.2).
 - [x] Choisir la question d'innovation : piste 2 + piste 1 (+ piste 3) — voir section 5 et `ARTICLE_PLAN.md`.
 - [ ] **Sécurité** : régénérer les codes de récupération concernés par la fuite C1 ; avant de rendre le dépôt public, nettoyer l'historique Git (sorties de `test.ipynb` dans les commits `3c07b4c` à `81b7de1`).
+- [ ] **Avant publication du dépôt** : retirer de l'historique Git tous les fichiers `submissions/*.csv` (S2, S3, S4, `submission_3_…`, `submission_L2_…`) et les sorties de `test.ipynb` (C1, C28).
 - [ ] Plateforme HFactory : valence et arousal sont deux concours séparés (soumissions et leaderboards distincts, date limite dimanche 16h) → vérifier le format du fichier d'exemple de chaque concours et le nombre de soumissions par concours.
 - [x] Soumissions #1 (S1) et #2 (S2) faites (§ 4.6, 4.8).
 - [ ] **Priorité : lexique NRC VAD (§ 10)** — télécharger v2.1 + v1, `validate`, puis L1.
@@ -494,6 +497,61 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 4. **La soumission #3 prévue (`submission_3_stretchV_emphA.csv`) est suspendue** : si L1 fonctionne, elle n'apporte plus rien.
 5. Budget : 2 soumissions utilisées sur 20.
 
+## 11. Samedi 28/11, 12h40–13h20 : retrouver la recette des variables `nrc_*` (aucune soumission utilisée)
+
+### 11.1 Ce qu'on a fait
+- Téléchargé NRC VAD v1 (2018) et v2.1 (2025) dans `Documents\Hi!ckathon-Challenge\lexiques\` (hors dépôt : licence non commerciale).
+- Contenu : v2.1 = 54 801 termes, échelle −1..1, fichier principal avec expressions de plusieurs mots (MWE), **pas de traduction** ; v1 = 19 971 termes, échelle 0..1, traductions dans plus de 100 langues dont `French-NRC-VAD-Lexicon.txt` (colonnes `English Word, Valence, Arousal, Dominance, French Word`).
+- `src/lexicon_scores.py` : ajout de `diagnose` (compare plusieurs calculs aux `nrc_*` fournies), option `--group fr`, option `--fr-text`.
+
+### 11.2 Corrections (C21–C23)
+- **C21 — il n'y a pas de colonne `text_en`.** Seule colonne texte : `clean_text`. Ce que j'avais écrit (« nrc_* calculées sur la colonne text_en ») était faux : la traduction anglaise des discours français, si elle existe, est restée chez les organisateurs. Script corrigé pour fonctionner sans elle.
+- **C22 — les `nrc_*` viennent de la v2.1, pas de la v1** (le §10.3 supposait v1). Mesures sur 50 000 discours anglais (Communes + Congrès) :
+
+| Calcul | corr V | corr A | écart moyen V | corr nb de mots reconnus |
+|---|---|---|---|---|
+| v1, moyenne des mots reconnus | 0,81 | 0,81 | 0,057 | 0,984 |
+| v1, meilleure variante (mots absents = neutre) | 0,84 | 0,79 | 0,030 | 0,984 |
+| v2.1 ramenée sur [0,1], mots seuls | 0,955 | 0,922 | 0,009 | 1,000 |
+| **v2.1 ramenée sur [0,1], mots + expressions (MWE)** | **0,981** | **0,984** | **0,005** | 0,998 |
+
+  Recette retenue : `nrc_X_mean` = moyenne, sur les mots et expressions du discours présents dans NRC VAD v2.1, de (score + 1) / 2. Variantes écartées : lissage vers le neutre (k = 1 à 20), mots distincts, sans mots-outils, mots polarisés seulement, autres découpages (écarts ≤ 0,005 entre découpages).
+- **C23 — discours français : la traduction française de la v1 ne reproduit pas leurs scores.** corr V = 0,46, corr A = 0,17 (nombre de mots reconnus : 0,955). Conclusion : pour l'Assemblée et le Sénat, on garde les `nrc_*` fournies plutôt que nos propres scores.
+
+### 11.3 Ce que ça change pour la stratégie
+- S2 (`nrc_*` brutes) était déjà « v2.1, texte entier » : recalculer la même chose ne fera pas monter le score (0,27 / 0,13).
+- Avec un lexique, une moyenne par morceaux pondérée par le nombre de mots reconnus est identique à la moyenne sur le texte entier. Si la cible était « lexique v2.1 par morceaux », elle serait très corrélée aux `nrc_*`, et S2 aurait dû faire mieux que 0,27 sauf problème d'échelle.
+- Deux hypothèses à départager :
+  - (a) **bon signal, mauvaise échelle** : la cible est beaucoup plus dispersée que les `nrc_*` (écart-type 0,047), le CCC est écrasé par la différence d'écart-type ;
+  - (b) **cible différente** : le mot « chunks » évoque un modèle de langue qui découpe les textes longs ; le lexique n'en serait qu'une approximation.
+- Test proposé (1 soumission) : `src/stretch_submission.py`, même signal que S2 étiré ×3 autour de sa moyenne, borné à [0,1]. Corrélation inchangée, seul l'écart-type change. CCC en hausse nette → (a) ; en baisse → (b).
+- Question posée aux organisateurs sur Discord : peut-on utiliser quelques soumissions pour calibrer l'échelle (zone grise art. 7 bis (v)) ?
+
+### 11.4 Budget
+2/20 soumissions utilisées. Aucune soumission pendant cette étape.
+
+## 12. Samedi 28/11, 13h25 — Relecture croisée des deux avancées (lexique) et choix de la soumission #3
+
+Deux membres ont travaillé en parallèle sur le lexique (notebook Colab `task1_lexicon.ipynb` d'un côté, `lexicon_scores.py` en local de l'autre). Fusion des deux journaux dans ce fichier.
+
+### 12.1 Ce qui converge (confirmé deux fois, indépendamment)
+- v1 contre `nrc_*` fournies : mêmes chiffres des deux côtés (corr 0,75 V / 0,78 A, écart 0,057) → les `nrc_*` **ne viennent pas de la v1**.
+- v2.1 : écart moyen ≈ 0,005 sur les discours anglais des deux côtés ; corr 0,98 avec les expressions (§ 11.2) → les `nrc_*` = **v2.1 sur texte anglais**.
+- Discours français : aucun des deux calculs ne retrouve les `nrc_*` (écart ≈ 0,06 ; corr 0,46 / 0,17 avec la traduction française de la v1) → les organisateurs ont scoré une traduction anglaise que nous n'avons pas.
+
+### 12.2 Points corrigés ou à préciser (C24–C28)
+- **C24 — S4 ×3 retirée (erreur de Malik/Claude).** La § 4.8 estimait déjà, à partir de S1 et S2 (S1 = 2·S2 − 1, même corrélation) : écart-type de la cible ≈ 0,10–0,15 (V) et ≈ 0,05–0,10 (A), corrélation avec NRC ≈ 0,32–0,39 (V) et ≈ 0,15–0,21 (A). S4 ×3 donne des écarts-types de 0,177 (V) et 0,147 (A) : trop large pour l'arousal, et la question « échelle ou signal ? » est déjà en grande partie tranchée : **c'est surtout le signal** (même avec l'échelle optimale, CCC ≤ corrélation ≈ 0,35 / 0,2). Cette estimation était dans le journal fusionné et n'avait pas été reprise.
+- **C25 — L1 « traductions FR » : préciser le lexique.** La v2.1 n'a pas de traduction française ; le score des discours français de L1 vient donc soit de la traduction française de la v1, soit d'autre chose. À écrire noir sur blanc (méthode de l'article).
+- **C26 — Arousal de L2 = presque S2.** Arousal phrase par phrase : corr 0,98 avec le texte entier (et identique mathématiquement si les phrases sont pondérées par le nombre de mots reconnus). Cette moitié du fichier ne teste rien de nouveau → remplacée (§ 12.3).
+- **C27 — Section 4.4 périmée** sur trois points : prédictions dans [0, 1] (et non [−1, 1]), 20 soumissions (et non 10), lexique autorisé. Corrigé par une note en tête de § 4.4 (le texte d'origine est gardé comme trace).
+- **C28 — Hygiène.** Les fichiers de soumission commités (`submission_L2_…`, S2, S3, S4) sont à retirer de l'historique avant publication (liste en § 8). Données sur Google Drive/Colab : vérifier avec l'équipe que c'est compatible avec les art. 7 bis et 13 (confidentialité, non-conservation).
+
+### 12.3 Soumission #3 retenue : un test par axe
+- **Valence = L1** (reprise de `submission_L2_valL1_aroSentence.csv`) : la seule différence avec S2 porte sur les discours français, scorés sur le texte d'origine. Question : **la cible est-elle calculée sur le texte d'origine ?** Référence : 0,27. Nettement au-dessus → oui ; en dessous → la cible suit plutôt la traduction anglaise.
+- **Arousal = `nrc_A_mean` étiré ×1,5** (plan de la § 4.8) : CCC attendu 0,107 / **0,148** / 0,171. Sert de calibration : avec μ et σ de la cible mieux connus, le score de chaque soumission suivante se lira directement comme une corrélation avec la cible.
+- Fichier : `src/stretch_submission.py --factor-arousal 1.5 --valence-from submissions/submission_L2_valL1_aroSentence.csv`.
+- Budget : 2/20 utilisées → 3/20 après celle-ci.
+
 ---
 
 ## Journal des résultats
@@ -511,3 +569,8 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 | 2026-11-28 12h | **Soumission #3 (décision)** : fichier combiné `submission_3_stretchV_emphA.csv` — valence = NRC étiré ×1,75 (test d'échelle H3), arousal = composite emphase de Malik non étiré (test de signal H8) | — | à venir | Une hypothèse par axe ; #4 prévue : lissage par cellule (valence) + meilleur arousal |
 | 2026-11-28 12h10 | Leaderboard : 0,83 (V) / 0,70 (A) en tête | — | — | Reproduction probable de la construction de la cible (§ 10.1) |
 | 2026-11-28 12h20 | Organisateurs : **NRC VAD autorisé**, **20 soumissions** au total, **prédictions dans [0, 1]** ; soumission #3 suspendue | — | — | Nouvel outil `src/lexicon_scores.py` ; plan L1 (§ 10.5) |
+| 2026-11-28 12h30 | Lexique NRC VAD autorisé par les organisateurs (rapporté par Malik) ; `lexicon_scores.py` (Malik) repris dans `main`, notebook `task1_lexicon.ipynb` écrit (validation v1 puis soumission L1 : v2.1, texte entier, traductions FR) | — | — | À lancer sur Colab après dépôt du lexique sur le Drive (jamais dans Git) |
+| 2026-11-28 13h | `task1_lexicon.ipynb` exécuté. Validation v1 : corr. 0,75 (V) / 0,78 (A), écart 0,057 → les variables `nrc_*` fournies **ne viennent pas de la v1**. Avec la v2.1, écart moyen avec `nrc_V_mean` = 0,006 (UK) / 0,004 (US) contre ≈ 0,06 en France → les variables fournies correspondent à la **v2.1**. L1 générée (corr. avec le fourni : 0,70 V / 0,46 A) | Contrôles agrégés | à venir | Comme NRC fourni ≈ v2.1 texte entier en anglais n'obtient que 0,27, la cible diffère aussi en anglais (découpage, pondération ou autre) ; L1 teste surtout le français d'origine |
+| 2026-11-28 13h | **Soumission suivante (décision)** : `submission_L2_valL1_aroSentence.csv` (valence = L1 : v2.1, français d'origine ; arousal = phrase par phrase, corr. 0,98 avec le texte entier) | — | à venir | Teste surtout l'hypothèse « cible calculée sur le texte d'origine » |
+| 2026-11-28 13h15 | Validation locale `lexicon_scores.py` : v2.1 + expressions → corr 0,981 (V) / 0,984 (A) avec `nrc_*` (UK/US) ; français avec la v1 traduite : 0,46 / 0,17 (§ 11) | Contrôles agrégés | — | Recette des `nrc_*` retrouvée ; ne suffit pas (= S2) |
+| 2026-11-28 13h25 | **Soumission #3 (décision)** : valence = L1, arousal = NRC ×1,5 (§ 12.3) ; S4 ×3 et arousal phrase par phrase retirés | — | à venir | Un test par axe |
