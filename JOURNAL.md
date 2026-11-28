@@ -235,6 +235,21 @@ Prochaine soumission = **diagnostic** (séparer échelle et signal) et **nouveau
 
 ---
 
+### 4.8 Leaderboard intermédiaire (28/11, 10h54) et nouvelle hypothèse sur l'échelle
+
+- Meilleurs scores : **valence 0,32** (puis un groupe de 5 équipes à **0,27**) ; **arousal 0,21** (puis 4 équipes à **0,13**). Nous : 0,06 / 0,01.
+- Plusieurs équipes obtiennent exactement le même score dès 10h : signe d'une **approche simple et commune**.
+- **Hypothèse H_raw** : ces équipes ont soumis les moyennes NRC **brutes** (sur [0, 1]), sans les ramener sur [-1, 1].
+  En écrivant CCC = 2·b·cov / (b²·var(s) + σ² + (a + b·m − μ)²) pour une prédiction a + b·s, nos deux scores sont compatibles
+  avec une cible de moyenne ≈ 0,56 et d'écart-type ≈ 0,15 (valence), ≈ 0,46 et ≈ 0,09 (arousal), et une corrélation
+  ≈ 0,37 (valence) et ≈ 0,15 (arousal) avec NRC. Autrement dit : **la cible serait en pratique sur l'échelle de NRC** (malgré l'annonce [-1, 1]),
+  et notre conversion 2x − 1 a déplacé la moyenne d'environ 0,4 à 0,5, ce qui écrase le CCC.
+- **Test (soumission #2)** : `S0_raw` = `nrc_V_mean` et `nrc_A_mean` bruts. Prédiction si H_raw est vraie : ≈ 0,27 / ≈ 0,13.
+- **Si confirmé** : le CCC est maximal quand l'écart-type des prédictions égale celui de la cible ; NRC brut est trop resserré
+  (0,064 contre ≈ 0,15 estimé en valence) → étirer autour de la moyenne pourrait apporter environ +0,1 en valence.
+
+---
+
 ## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
 
 **But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).
@@ -379,4 +394,4 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 | 2026-11-28 | Organisateurs : tâche 1 non supervisée, CCC, [-1, 1], 10 soumissions. Notebook `task1_unsupervised.ipynb` écrit (candidats S1–S4) | — | — | À lancer sur Colab ; soumission #1 = S1 |
 | 2026-11-28 | `task1_unsupervised.ipynb` exécuté : 6 candidats ; S3 ≈ S1 (CCC 0,985–0,988) écarté | CCC entre candidats (train) | — | Soumission #1 = S1 dans les deux concours |
 | 2026-11-28 | **Soumission #1 : S1 (NRC linéaire)** dans les deux concours | — | **CCC valence 0,06 · arousal 0,01** | Très faible : la moyenne NRC n'est pas (ou très peu) la cible. Voir analyse section 4.6 |
-
+| 2026-11-28 | Analyse du leaderboard : hypothèse « cible sur l'échelle NRC [0, 1] » | — | — | Soumission #2 prévue : S0_raw (NRC brut) |
