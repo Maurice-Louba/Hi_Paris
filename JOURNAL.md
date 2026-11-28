@@ -219,6 +219,22 @@ chaque soumission est une expérience contrôlée qui teste une hypothèse sur l
 
 ---
 
+### 4.6 Soumission #1 : S1 obtient CCC = 0,06 (valence) et 0,01 (arousal)
+
+**Lecture.** Le CCC se décompose en CCC = ρ × C_b, où ρ est la corrélation (classement des discours) et C_b ≤ 1 l'accord
+d'échelle (moyenne et dispersion). Avec un seul score, on ne peut pas séparer les deux, mais on peut borner ρ :
+même si la cible était centrée sur 0 avec un écart-type de 0,4 (C_b ≈ 0,54), la corrélation de S1 avec la valence ne serait
+que d'environ 0,11. **Le problème principal est donc le signal, pas seulement l'échelle** : la cible n'est pas une simple
+moyenne lexicale NRC. Pour l'arousal (0,01), il n'y a pratiquement aucun lien.
+
+**Hypothèses** : la cible est probablement produite par un autre outil (par exemple un modèle appliqué à des morceaux du texte
+d'origine), donc sensible à autre chose que la présence de mots émotionnels isolés (tournures, négation, ponctuation, structure).
+
+**Conséquence** : ne plus dépenser de soumissions sur des variantes de NRC (S2, S3, S4 n'apporteraient presque rien).
+Prochaine soumission = **diagnostic** (séparer échelle et signal) et **nouveau signal** pour l'arousal.
+
+---
+
 ## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
 
 **But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).
@@ -362,3 +378,5 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 | 2026-11-28 | Corrections C1–C14 (validation groupée, Ridge TF-IDF hors pli, réentraînement final, `predict.py`, régressions v2 tâche 2) | Testé sur données de démonstration | — | Pipeline prêt pour `y_train` ; scores réels à venir |
 | 2026-11-28 | Organisateurs : tâche 1 non supervisée, CCC, [-1, 1], 10 soumissions. Notebook `task1_unsupervised.ipynb` écrit (candidats S1–S4) | — | — | À lancer sur Colab ; soumission #1 = S1 |
 | 2026-11-28 | `task1_unsupervised.ipynb` exécuté : 6 candidats ; S3 ≈ S1 (CCC 0,985–0,988) écarté | CCC entre candidats (train) | — | Soumission #1 = S1 dans les deux concours |
+| 2026-11-28 | **Soumission #1 : S1 (NRC linéaire)** dans les deux concours | — | **CCC valence 0,06 · arousal 0,01** | Très faible : la moyenne NRC n'est pas (ou très peu) la cible. Voir analyse section 4.6 |
+
