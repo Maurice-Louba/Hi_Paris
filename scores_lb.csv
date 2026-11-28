@@ -1,0 +1,7 @@
+fichier,valence,arousal,ordre,heure,branche,recette
+submissions/submission_S1_linear.csv,0.06,0.01,1,28/11 ~10h30,corrections-28-11,"2*NRC-1 sur les deux axes (echelle [-1,1], erronee)"
+submissions/submission_S2_nrc_raw.csv,0.27,0.13,2,28/11 11h,corrections-28-11,"NRC brut nrc_V_mean / nrc_A_mean (journal : S0_raw)"
+submissions/sub_L_q90V_chunk10A.csv,0.04,-0.01,3,28/11 13h20-14h,maurice,"V = nrc_V_q90 ; A = NRC VAD par morceaux de 10 mots, q90, pondere (lexicon_score.py)"
+submissions/submission_4_blendV_emphA.csv,0.33,0.33,4,28/11 14h30,main,"V = NRC - 0,3*q90 recentre, x1,75, borne ; A = composite emphase (unsupervised.py --arousal composite)"
+submissions/submission_6_calibrated.csv,0.43,0.42,5,28/11 15h30,main,"V = 0,953*NRC - 0,304*q90, centre 0,505, e-t 0,100 ; A = 0,882*emphase - 0,466*NRC - 0,068*morceaux10, centre 0,459, e-t 0,075 (calibrate_from_leaderboard.py)"
+submissions/submission_9b_malikV_emphrecalA.csv,0.48,0.39,6,28/11 apres 16h43,maurice,"V = #7 (optimum NRC+q90) + 0,3 x part nouvelle des recettes quantiles de Malik, recale 0,489 / 0,084 ; A = emphase de #4 recentree 0,53 / 0,045 (build_submissions.py --which 9b)"

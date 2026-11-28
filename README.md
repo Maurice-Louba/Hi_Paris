@@ -27,8 +27,8 @@ Les fichiers des organisateurs ne sont **jamais** versionnés (confidentiels, r�
 | Étape | Fichier | Ce qu'il fait |
 |---|---|---|
 | 1 | `src/test.ipynb` | CSV → Parquet (float32) + vérification ligne à ligne |
-| 2 | `src/task1_pipeline.ipynb` | Tâche 1 : validation groupée par texte, Ridge TF-IDF hors pli + LightGBM, réentraînement final, soumission, export `inference/` |
-| 3 | `src/predict.py` | **Inférence seule** (évaluation du code) : `python src/predict.py --bundle <run>/inference --input data/test.parquet --nrows 10000` |
+| 2 | `src/unsupervised.py` | **Tâche 1 (non supervisée, depuis le 28/11)** : `fit` sur le train sans étiquette, puis `predict` = inférence seule (évaluation du code). Stratégie : `docs/TACHE1_NON_SUPERVISEE.md` |
+| 3 | `src/task1_pipeline.ipynb`, `src/predict.py` | Pipeline supervisé préparé avant l'annonce « pas d'étiquettes » ; conservé pour mémoire |
 | 4 | `src/task2_themes.ipynb` | Tâche 2 : repérage des thèmes, régressions à effets fixes (section 10), robustesse |
 
 Les notebooks tournent sur Colab ou en local (`TEAM5_DRIVE_ROOT=<racine>`). **Vider les sorties avant chaque commit** si elles contiennent autre chose que des agrégats.

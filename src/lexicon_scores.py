@@ -14,7 +14,7 @@ commercial, recherche ou enseignement). On ne l'inclut pas dans le dépôt.
 Commandes :
   # 1) contrôle d'implémentation : avec le lexique v1, la moyenne sur tout le texte (sans morceaux)
   #    doit retrouver nrc_V_mean / nrc_A_mean des discours anglais (Communes, Congrès)
-  python src/lexicon_scores.py validate --input data/train.parquet --lexicon <NRC-VAD v1.txt> --rows 50000
+  python src/lexicon_scores.py validate --input data/train.parquet --lexicon <NRC-VAD v1.txt> --rows 50000 [--group fr]
 
   # 2) prédictions pour une soumission
   python src/lexicon_scores.py predict --input data/test.parquet --lexicon <NRC-VAD v2.1.txt> \\
@@ -139,12 +139,18 @@ def score_text(text, lex, neutral, chunk, weight, empty, mwe, french):
     return totals[0] / weights, totals[1] / weights, n_hits
 
 
-def score_frame(frame, lex_en, lex_fr, neutral, chunk, weight, empty):
+def score_frame(frame, lex_en, lex_fr, neutral, chunk, weight, empty, fr_text="en"):
+    """fr_text = "en" : discours français scorés sur leur traduction anglaise (colonne text_en, comme les
+    variables nrc_* fournies) avec le lexique anglais ; "native" : texte français + lexique --lexicon-fr."""
     out = np.empty((len(frame), 3))
     sources = frame["source"].astype(str).to_numpy()
     texts = frame["clean_text"].fillna("").astype(str).to_numpy()
+    if fr_text == "en":
+        is_fr = np.isin(sources, list(FRENCH_SOURCES))
+        texts = np.where(is_fr, frame["text_en"].fillna("").astype(str).to_numpy(), texts)
+        lex_fr = None
     for i, (text, source) in enumerate(zip(texts, sources)):
-        french = source in FRENCH_SOURCES
+        french = source in FRENCH_SOURCES and fr_text == "native"
         lex = lex_fr if (french and lex_fr is not None) else lex_en
         out[i] = score_text(text, lex, neutral, chunk, weight, empty, mwe=not french, french=french)
         if i and i % 50_000 == 0:
@@ -174,10 +180,19 @@ def load_lexicons(args):
 
 
 def cmd_validate(args):
-    frame = pd.read_parquet(args.input, columns=["clean_text", "source", "nrc_V_mean", "nrc_A_mean", "nrc_hit_count_log"])
-    frame = frame[frame["source"].isin(["uk_commons", "us_congress"])].sample(n=args.rows, random_state=0)
-    lex_en, _, native, neutral = load_lexicons(args)
-    scores = score_frame(frame, lex_en, None, neutral, "none", "hits", "skip")
+    import pyarrow.parquet as pq
+    has_en = "text_en" in pq.read_schema(args.input).names
+    cols = ["clean_text", "source", "nrc_V_mean", "nrc_A_mean", "nrc_hit_count_log"] + (["text_en"] if has_en else [])
+    frame = pd.read_parquet(args.input, columns=cols)
+    keep = ["uk_commons", "us_congress"] if args.group == "en" else sorted(FRENCH_SOURCES)
+    frame = frame[frame["source"].isin(keep)].sample(n=args.rows, random_state=0)
+    lex_en, lex_fr, native, neutral = load_lexicons(args)
+    fr_text = "en" if has_en else "native"
+    if args.group == "fr":
+        print("Discours français scorés sur", "text_en" if has_en else "le texte français (clean_text) avec --lexicon-fr")
+        if not has_en and lex_fr is None:
+            raise SystemExit("Pas de colonne text_en : fournir --lexicon-fr (traduction française du lexique).")
+    scores = score_frame(frame, lex_en, lex_fr, neutral, "none", "hits", "skip", fr_text=fr_text)
     v, a = rescale(scores[:, 0], native, "zero1to1"), rescale(scores[:, 1], native, "zero1to1")
     report = {
         "corr_valence_vs_nrc_V_mean": float(np.corrcoef(v, frame["nrc_V_mean"])[0, 1]),
@@ -186,17 +201,18 @@ def cmd_validate(args):
         "corr_log_hits": float(np.corrcoef(np.log1p(scores[:, 2]), frame["nrc_hit_count_log"])[0, 1]),
     }
     print(json.dumps(report, indent=2))
-    print("Lecture : corrélations > 0,95 et écart moyen < 0,01 = même lexique (v1) et même découpage en mots que les"
-          " variables fournies (discours anglais).")
+    print("Lecture : corrélations > 0,95 et écart moyen < 0,01 = même lexique (v2.1, expressions comprises) et même découpage en mots que les"
+          f" variables fournies (groupe {args.group}).")
 
 
 def cmd_predict(args):
     start = time.time()
-    frame = pd.read_parquet(args.input, columns=["id", "clean_text", "source"])
+    cols = ["id", "clean_text", "source"] + (["text_en"] if args.fr_text == "en" else [])
+    frame = pd.read_parquet(args.input, columns=cols)
     if args.nrows:
         frame = frame.head(args.nrows)
     lex_en, lex_fr, native, neutral = load_lexicons(args)
-    scores = score_frame(frame, lex_en, lex_fr, neutral, args.chunk, args.weight, args.empty)
+    scores = score_frame(frame, lex_en, lex_fr, neutral, args.chunk, args.weight, args.empty, fr_text=args.fr_text)
     out = pd.DataFrame({"id": frame["id"].astype("string").reset_index(drop=True)})
     out[TARGETS["valence"]] = rescale(scores[:, 0], native, args.scale).astype("float32")
     out[TARGETS["arousal"]] = rescale(scores[:, 1], native, args.scale).astype("float32")
@@ -214,10 +230,69 @@ def cmd_predict(args):
     print("Discours sans aucun mot reconnu :", f"{(scores[:, 2] == 0).mean():.1%}")
 
 
+# ----------------------------------------------------------------------------- diagnostic
+SHRINK = (1, 2, 3, 5, 8, 13, 20)
+TOKENIZERS = {
+    "w_plus": lambda t: re.findall(r"[a-z]+", normalize(t)),                   # coupe tirets et apostrophes
+    "espaces": lambda t: [w.strip(".,;:!?\"'()[]{}-") for w in normalize(t).split()],  # split simple
+}
+
+
+def cmd_diagnose(args):
+    """Compare plusieurs façons de calculer la moyenne lexique aux variables nrc_* fournies (discours anglais)."""
+    from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+    frame = pd.read_parquet(args.input, columns=["clean_text", "source", "nrc_V_mean", "nrc_A_mean", "nrc_hit_count_log"])
+    frame = frame[frame["source"].isin(["uk_commons", "us_congress"])].sample(n=args.rows, random_state=0)
+    lex_en, _, native, neutral = load_lexicons(args)
+    texts = frame["clean_text"].fillna("").astype(str).to_numpy()
+    variants = {}
+    for tname, tok in TOKENIZERS.items():
+        keys = ["hits", "types", "tous_neutre", "neutre_hors_stopwords", "sans_stopwords", "polaires"] + [f"lissage_k{k}" for k in SHRINK]
+        res = {k: np.full((len(texts), 2), np.nan) for k in keys}
+        nh = np.zeros(len(texts))
+        for i, text in enumerate(texts):
+            words = [w for w in tok(text) if w]
+            vals = [lex_en[w] for w in words if w in lex_en]
+            nh[i] = len(vals)
+            if vals:
+                arr = np.array(vals)
+                res["hits"][i] = arr.mean(0)
+                res["types"][i] = np.array([lex_en[w] for w in set(words) if w in lex_en]).mean(0)
+                res["tous_neutre"][i] = (arr.sum(0) + neutral * (len(words) - len(vals))) / len(words)
+                for k in SHRINK:   # (somme + k x neutre) / (nb reconnus + k)
+                    res[f"lissage_k{k}"][i] = (arr.sum(0) + k * neutral) / (len(vals) + k)
+                content = [w for w in words if w not in ENGLISH_STOP_WORDS or w in lex_en]
+                res["neutre_hors_stopwords"][i] = (arr.sum(0) + neutral * (len(content) - len(vals))) / max(len(content), 1)
+                ns = [lex_en[w] for w in words if w in lex_en and w not in ENGLISH_STOP_WORDS]
+                if ns:
+                    res["sans_stopwords"][i] = np.mean(ns, 0)
+                pol = arr[np.abs(arr[:, 0] - neutral) >= (0.1 if native == "zero1to1" else 0.2)]
+                if len(pol):
+                    res["polaires"][i] = pol.mean(0)
+        variants[tname] = (res, nh)
+    target_v, target_a = frame["nrc_V_mean"].to_numpy(), frame["nrc_A_mean"].to_numpy()
+    print(f"Cible fournie : V moyenne {target_v.mean():.3f} (std {target_v.std():.3f}) ; "
+          f"A moyenne {target_a.mean():.3f} (std {target_a.std():.3f}) ; part de V = 0,5 exactement : {(target_v == 0.5).mean():.1%}")
+    rows = []
+    for tname, (res, nh) in variants.items():
+        hit_corr = np.corrcoef(np.log1p(nh), frame["nrc_hit_count_log"])[0, 1]
+        for agg, vals in res.items():
+            v = rescale(vals[:, 0], native, "zero1to1")
+            a = rescale(vals[:, 1], native, "zero1to1")
+            ok = ~np.isnan(v)
+            rows.append({"tokenisation": tname, "agregation": agg,
+                         "corr_V": np.corrcoef(v[ok], target_v[ok])[0, 1], "corr_A": np.corrcoef(a[ok], target_a[ok])[0, 1],
+                         "ecart_V": np.mean(np.abs(v[ok] - target_v[ok])), "moy_V": v[ok].mean(), "std_V": v[ok].std(),
+                         "corr_hits": hit_corr})
+    table = pd.DataFrame(rows).sort_values("corr_V", ascending=False).head(12)
+    pd.set_option("display.width", 200)
+    print(table.round(3).to_string(index=False))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("validate", "predict"):
+    for name in ("validate", "predict", "diagnose"):
         p = sub.add_parser(name)
         p.add_argument("--input", type=Path, required=True)
         p.add_argument("--lexicon", type=Path, required=True, help="NRC VAD anglais (v1 ou v2.1), fichier .txt tabulé")
@@ -225,6 +300,9 @@ def main():
         p.add_argument("--fr-column", default=None, help="nom de la colonne du mot français dans --lexicon-fr")
     p_val = sub.choices["validate"]
     p_val.add_argument("--rows", type=int, default=50_000)
+    p_val.add_argument("--group", choices=["en", "fr"], default="en",
+                       help="en = Communes + Congrès ; fr = Assemblée + Sénat via leur traduction text_en")
+    sub.choices["diagnose"].add_argument("--rows", type=int, default=20_000)
     p_pred = sub.choices["predict"]
     p_pred.add_argument("--output", type=Path, required=True)
     p_pred.add_argument("--template", type=Path, default=None)
@@ -234,8 +312,10 @@ def main():
     p_pred.add_argument("--scale", choices=["native", "minus1to1", "zero1to1"], default="zero1to1",
                         help="échelle de sortie ; les organisateurs demandent [0, 1]")
     p_pred.add_argument("--nrows", type=int, default=None)
+    p_pred.add_argument("--fr-text", choices=["en", "native"], default="native",
+                        help="native = texte français + --lexicon-fr (défaut) ; en = colonne text_en si elle existe")
     args = parser.parse_args()
-    cmd_validate(args) if args.command == "validate" else cmd_predict(args)
+    {"validate": cmd_validate, "predict": cmd_predict, "diagnose": cmd_diagnose}[args.command](args)
 
 
 if __name__ == "__main__":
