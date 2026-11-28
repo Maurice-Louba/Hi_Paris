@@ -82,7 +82,8 @@ def main():
         import difflib
         names = [p.name for p in SUB.glob("*.csv")]
         for f in missing:
-            close = difflib.get_close_matches(f.split("/")[-1], names, n=3, cutoff=0.3)
+            stem = f.split("/")[-1].removesuffix(".csv")
+            close = [n for n in names if n.startswith(stem)][:3] or difflib.get_close_matches(f.split("/")[-1], names, n=3, cutoff=0.3)
             print(f"file not found: {f}" + (f"  -> did you mean: {', '.join(close)}" if close else ""))
         print(f"available files: ls {SUB.relative_to(ROOT)}/")
         raise SystemExit(1)
