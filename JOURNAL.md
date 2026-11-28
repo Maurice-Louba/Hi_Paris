@@ -455,3 +455,4 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 | 2026-11-28 | **Soumission #1 : S1 (NRC linéaire)** dans les deux concours | — | **CCC valence 0,06 · arousal 0,01** | Très faible : la moyenne NRC n'est pas (ou très peu) la cible. Voir analyse section 4.6 |
 | 2026-11-28 | Analyse du leaderboard : hypothèse « cible sur l'échelle NRC [0, 1] » | — | — | Soumission #2 prévue : S0_raw (NRC brut) |
 | 2026-11-28 11h | **Soumission #2 : S0_raw (NRC brut)** | — | **CCC valence 0,27 · arousal 0,13** | Hypothèse d'échelle confirmée ; #3 = étirement ×1,75 / ×1,5 |
+| 2026-11-28 12h | **Soumission #3 (décision)** : fichier combiné `submission_3_stretchV_emphA.csv` — valence = NRC étiré ×1,75 (test d'échelle H3), arousal = composite emphase de Malik non étiré (test de signal H8) | — | à venir | Une hypothèse par axe ; #4 prévue : lissage par cellule (valence) + meilleur arousal |
