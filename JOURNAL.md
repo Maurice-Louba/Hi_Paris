@@ -476,6 +476,29 @@ Modèles déjà entraînés (pas à relancer avant la #3) : `models/unsupervised
 
 ---
 
+### 4.14 28/11 19h — Empreinte : pré-sélection des candidats sans soumission — `src/hypotheses/fingerprint.py`
+
+**Méthode.** Pour un fichier candidat g, on suppose cible = μ + σ·(r·g standardisé + bruit indépendant de nos soumissions),
+et on ajuste (μ, σ, r) pour reproduire nos 13 scores réels (7 en valence, 6 en arousal, arrondi ± 0,005).
+Bon ajustement (écart max ≤ 0,0075) → r = score attendu du candidat une fois étalonné. Mauvais ajustement → le candidat
+porte une information absente de nos soumissions : on ne peut pas prédire son score, il faut le soumettre.
+
+**Échelle de la cible (cohérente sur tous les candidats bien ajustés)** : valence μ ≈ 0,489, σ ≈ 0,082 ; arousal μ ≈ 0,516, σ ≈ 0,076.
+
+| Candidat | Valence prévue | Arousal prévu | Lecture |
+|---|---|---|---|
+| 12a/c/d/e, 13, 14a, 14b (variantes rhétorique / VADER / GloVe) | 0,51–0,52 | 0,63 | **plateau** : même signal, gain ≤ +0,04 sur 0,48 |
+| `submission_11_rhetV_vaderA` | 0,51 | **0,66** | meilleur arousal prévu (obtenu : 0,62 avec 10b) |
+| L1 (lexique sur le texte français d'origine), `S3_longueur`, `C20` | non prévisible | — | information nouvelle → **à tester** (fichiers `R1`, `R2`, `R3`) |
+
+**Conséquence.** Les recombinaisons de nos signaux plafonnent vers 0,52 / 0,66. Les 0,87 / 0,72 de tête supposent une autre
+construction, très probablement le lexique NRC VAD appliqué par morceaux (fenêtres) au texte d'origine. Les méthodes
+« lexique seul » par fenêtres reproduisent très bien des mesures de référence (Teodorescu & Mohammad). Prochaine étape :
+générer sur Colab une grille de variantes avec `src/lexicon_scores.py` (`--chunk`, `--weight`, `--empty`, version du lexique,
+texte d'origine ou traduit), passer chaque fichier dans `fingerprint.py`, et ne soumettre que les candidats prometteurs.
+
+---
+
 ## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
 
 **But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).
