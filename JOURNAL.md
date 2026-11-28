@@ -67,6 +67,7 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 ### Constat 1 — Le test semble être un tirage aléatoire, pas une coupure temporelle
 - La répartition des années du test suit exactement celle du train (`year_train_vs_test.png`), et les 4 parlements sont présents dans le test (≈ 2 450 à 2 600 discours chacun).
 - **Conséquence** : une **validation croisée aléatoire stratifiée par parlement** est représentative du test. Une validation temporelle (entraîner sur le passé, tester sur le futur) serait inutilement pessimiste ici.
+- ⚠️ *Mise à jour 28/11* : constat établi sur l'échantillon de 10 000 lignes (`sample_x_test`). Le vrai test (372 812 discours, 93 203 par parlement) est arrivé ensuite : refaire la comparaison des années sur ce fichier. Les textes identiques sont désormais regroupés dans un même pli (section 7).
 
 ### Constat 2 — Les périodes couvertes diffèrent selon le parlement
 | Parlement | Années | Médiane |
@@ -79,7 +80,7 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 
 ### Constat 3 — Les niveaux bruts ne sont pas comparables d'une langue à l'autre
 - Valence et arousal NRC sont plus bas pour les parlements français que pour les anglophones (arousal ≈ 0,454 contre ≈ 0,468).
-- **Interprétation prudente** : le lexique NRC est d'origine anglaise ; sa version française est une traduction, avec une couverture et un étalonnage différents. L'écart peut donc venir de l'outil de mesure plutôt que des orateurs.
+- **Interprétation prudente** : d'après le dictionnaire des variables (colonne « Text / resource »), les variables NRC, GloVe, `en_*` et `tfidf_svd_*` sont calculées sur un **texte anglais (`text_en`)**, pas sur le texte d'origine. Pour l'Assemblée, le Sénat et l'Italie, ce texte est donc une traduction (outil et qualité non documentés). L'écart peut venir de la traduction et de l'outil de mesure plutôt que des orateurs. *(Corrigé le 28/11 : la première version parlait à tort d'une « version française » du lexique.)*
 - **Conséquence** : pour comparer les parlements (piste 2), comparer des **évolutions relatives** ou des valeurs **standardisées par parlement**, pas des niveaux bruts.
 
 ### Constat 4 — Rupture au Sénat vers 2002
@@ -146,10 +147,114 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 | **Sauvegarde de chaque pli** sur le Drive, reprise automatique | Les sessions Colab se coupent ; sans sauvegarde, une coupure fait perdre des heures de calcul. Le dossier de sauvegarde dépend de la configuration, pour ne jamais mélanger des plis calculés avec des réglages différents. |
 | **Scores par parlement** en plus du score global | Un modèle peut être bon en moyenne et mauvais sur une chambre (constats 3 à 5). |
 | **`y_train` accepté sans colonne `id`** (lignes dans l'ordre du train) | Le format de `y_train` n'est pas encore connu. |
-| **Features texte allégées et mises en cache** (mots seuls, 10 000 termes, 32 composantes SVD) | Le TF-IDF avec bigrammes sur 870 000 textes peut saturer les 12 Go de RAM de Colab ; le cache évite de le recalculer à chaque session. Le vocabulaire est appris sur le train seulement (pas de fuite du test). |
+| ~~**Features texte allégées et mises en cache** (mots seuls, 10 000 termes, 32 composantes SVD)~~ *remplacé le 28/11 par TF-IDF par hachage + Ridge hors pli, voir section 7* | Le TF-IDF avec bigrammes sur 870 000 textes peut saturer les 12 Go de RAM de Colab ; le cache évite de le recalculer à chaque session. Le vocabulaire est appris sur le train seulement (pas de fuite du test). |
 | `max_bin = 127`, journal de l'entraînement toutes les 200 itérations | Entraînement plus rapide ; on voit que le calcul avance. |
 
 - **Exécution Colab du 28/11** : toutes les étapes de contrôle passent (train 869 896 × 218, test 372 812 × 218, 217 variables, ids du test alignés sur le gabarit). L'entraînement s'arrête proprement faute de `y_train`, sans produire de faux résultat.
+
+---
+
+### 4.4 Revirement : la tâche 1 est non supervisée — `src/task1_unsupervised.ipynb`
+
+**Confirmé par les organisateurs (28/11)** : il n'y a **pas de `y_train`**. La tâche 1 est un problème **non supervisé** ;
+la métrique est le **CCC de Lin** ; les cibles sont sur l'échelle **[-1, 1]** ; **10 soumissions maximum** pour tout le hackathon.
+
+**La métrique.** CCC = 2·cov(x, y) / (σx² + σy² + (μx − μy)²). Elle vaut 1 pour un accord parfait et 0 pour une prédiction constante.
+Contrairement à la corrélation, elle pénalise aussi **un décalage de moyenne** et **une mauvaise dispersion** :
+il faut deviner l'ordre des discours, mais aussi le niveau et l'étalement de la cible.
+
+**Conséquence.** Le pipeline supervisé (section 4.3) ne peut plus servir au leaderboard. Il reste dans le dépôt comme trace de la démarche.
+
+**Méthode retenue : des scores construits, chacun testant une hypothèse sur la cible.**
+Base : les moyennes NRC fournies (`nrc_V_mean`, `nrc_A_mean`), sur [0, 1] avec 0,5 = neutre (et 0,5 quand aucun mot n'est reconnu),
+ramenées sur [-1, 1] par `2x − 1`. Le nom des cibles (`*_chunks_weighted_mean` : moyenne pondérée de scores calculés par morceaux de texte)
+suggère une mesure de même nature.
+
+| Candidat | Construction | Hypothèse testée |
+|---|---|---|
+| **S1 — linéaire** | `2 × nrc_mean − 1` | La cible est une moyenne de scores lexicaux du même type. |
+| **S2 — aligné entre langues** | S1, en ramenant la moyenne des parlements français sur celle des parlements anglophones (décalage appris sur le train) | L'écart France / pays anglophones vient de la traduction et n'existe pas dans la cible. |
+| **S3 — facteur commun** | 1re composante d'une ACP sur 6 statistiques NRC par axe (moyenne, médiane, quantiles 10 et 90, parts de mots < 0,4 et > 0,6), recalée sur la moyenne et l'écart-type de S1 | Combiner plusieurs statistiques réduit le bruit d'une simple moyenne. |
+| **S4 — dispersion ×0,75 / ×1,5 / ×2** | S1 étiré ou resserré autour de sa moyenne | La cible est plus (ou moins) étalée que la moyenne NRC. |
+
+- Toutes les statistiques (décalages, standardisation, ACP) sont **apprises sur le train** puis appliquées au test.
+- Les discours sans aucun mot reconnu reçoivent 0 (neutre).
+- Les candidats sont d'abord **comparés entre eux sur le train** (CCC entre candidats) : deux candidats presque identiques ne valent pas deux soumissions.
+
+**Plan des 10 soumissions** (chaque soumission répond à une seule question ; décision d'équipe avant chacune) :
+#1 S1 (référence) → #2 S2 (écart entre langues ?) → #3 dispersion ×1,5 → #4 ×2 ou ×0,75 selon #3 → #5 S3 ou nouveau candidat →
+#6–8 améliorations dimanche matin → **#9–10 en réserve** pour la version finale.
+
+**Ce qu'on ne fait pas sans accord des organisateurs** : télécharger le lexique NRC VAD complet pour recalculer des scores par morceau de texte.
+L'article 7 bis interdit de reconstituer les cibles du test ; recalculer exactement leur formule pourrait être interprété ainsi. Question posée aux organisateurs.
+
+**Intérêt pour l'article** : valider une mesure d'émotion **sans vérité terrain** est en soi une question scientifique ;
+chaque soumission est une expérience contrôlée qui teste une hypothèse sur la construction de la cible.
+
+---
+
+### 4.5 Premiers résultats des candidats (Colab, 28/11) — avant toute soumission
+
+- Test de la fonction CCC : identique = 1 ; décalage de +0,3 = 0,88 ; même ordre mais 2 fois plus resserré = 0,80 ; constante = 0 → la métrique punit autant un mauvais niveau ou une mauvaise dispersion qu'un mauvais classement.
+- Discours sans aucun mot NRC (score neutre 0) : 6 597 dans le train, 1 798 dans le test.
+- ACP : la 1re composante explique 63 % (valence) et 65 % (arousal) de la variance des 6 statistiques NRC.
+- Niveaux (S1, train) : valence moyenne **+0,12** (écart-type 0,13), arousal moyen **−0,08** (écart-type 0,11) ; écart France / pays anglophones ≈ 0,05 en valence, ≈ 0,03 en arousal. Corrélation valence / arousal : 0,14.
+
+**CCC entre candidats (train)** — mesure à quel point deux soumissions apporteraient la même information :
+
+| Comparé à S1 | Valence | Arousal | Décision |
+|---|---|---|---|
+| S3 (ACP) | 0,985 | 0,988 | **Ne pas soumettre** : quasi identique à S1 |
+| S2 (aligné entre langues) | 0,957 | 0,983 | Informatif pour la **valence** ; peu utile pour l'arousal (écart entre langues faible) |
+| S4 ×0,75 | 0,960 | 0,960 | Informatif |
+| S4 ×1,5 | 0,930 | 0,925 | Informatif |
+| S4 ×2 | 0,824 | 0,806 | Très différent : à n'utiliser que si ×1,5 gagne |
+
+**Plateforme** : valence et arousal sont deux concours séparés ; le fichier d'exemple est le même pour les deux (`id` + les deux colonnes). Chaque concours note vraisemblablement sa colonne → **un même fichier peut tester une hypothèse sur la valence et une autre sur l'arousal**.
+
+**Plan de soumission retenu** :
+1. **#1 : S1** dans les deux concours (référence).
+2. **#2 : fichier combiné** — valence de S2 (l'écart entre langues est-il dans la cible ?) + arousal de S4 ×1,5 (la cible est-elle plus dispersée ?).
+3. Suite décidée selon les scores.
+
+---
+
+### 4.6 Soumission #1 : S1 obtient CCC = 0,06 (valence) et 0,01 (arousal)
+
+**Lecture.** Le CCC se décompose en CCC = ρ × C_b, où ρ est la corrélation (classement des discours) et C_b ≤ 1 l'accord
+d'échelle (moyenne et dispersion). Avec un seul score, on ne peut pas séparer les deux, mais on peut borner ρ :
+même si la cible était centrée sur 0 avec un écart-type de 0,4 (C_b ≈ 0,54), la corrélation de S1 avec la valence ne serait
+que d'environ 0,11. **Le problème principal est donc le signal, pas seulement l'échelle** : la cible n'est pas une simple
+moyenne lexicale NRC. Pour l'arousal (0,01), il n'y a pratiquement aucun lien.
+
+**Hypothèses** : la cible est probablement produite par un autre outil (par exemple un modèle appliqué à des morceaux du texte
+d'origine), donc sensible à autre chose que la présence de mots émotionnels isolés (tournures, négation, ponctuation, structure).
+
+**Conséquence** : ne plus dépenser de soumissions sur des variantes de NRC (S2, S3, S4 n'apporteraient presque rien).
+Prochaine soumission = **diagnostic** (séparer échelle et signal) et **nouveau signal** pour l'arousal.
+
+---
+
+### 4.7 Qualité des données et candidat « texte + lissage » — `src/data_quality.py`, `src/task1_submission.py`
+
+**Audit (train, test, Italie)** : aucune valeur manquante ni infinie dans les 214 variables, aucun `id` en double,
+aucun texte commun entre train et test, mêmes années dans le train et le test. Dates manquantes : 3 (train), 3 (test), 226 (Italie).
+`src/data_quality.py` **ne supprime rien** : il écrit `data/quality_{train,test,italia}.parquet` (un indicateur par discours).
+
+| Constat | Chiffre | Conséquence |
+|---|---|---|
+| Le score NRC d'un discours est surtout du bruit quand peu de mots sont reconnus | écart-type de la valence NRC : 0,17–0,22 (1 mot) contre 0,027 (50 mots et plus) | Estimé sans étiquette (Var = τ² + σ²/n) : il faut ≈ 50 mots reconnus (k = 40 à 150 selon le parlement) pour que le signal l'emporte |
+| Discours très courts surtout en France | < 10 mots : 38–43 % (FR) contre 7–10 % (UK, US) | Tâche 2 : filtrer (`analysis_keep`) ou pondérer par `n/(n+k)` ; échantillons FR / anglophones de nature différente (limite à signaler) |
+| Le test FR contient plus de discours très courts que le train | ≤ 2 mots NRC : 20,7 % (test, Assemblée) contre 17,6 % (train) | Un calage appris sur le train n'est pas exactement celui du test |
+| Textes répétés : presque tous des formules | 21 % des lignes ; 96 % de ces répétitions font < 20 mots | Pas de suppression ; vraies répétitions (≥ 20 mots, même jour, même parlement) ≈ 0,05 % → `exact_repeat` |
+| Marqueurs `native_*` inutilisables pour l'Italie | 37 colonnes constantes ou presque toujours nulles | Ne pas les utiliser dans les comparaisons avec l'Italie |
+
+**Candidat « texte + lissage » (`src/task1_submission.py`, résultats dans `src/task1_submission_results.ipynb`)** :
+TF-IDF par hachage + Ridge entraîné à reproduire S1 sur les discours fiables (corrélation hors échantillon 0,86), puis
+`(n·S1 + k·TEXTE)/(n + k)`, calé sur la moyenne et l'écart-type de S1.
+⚠️ **Non soumis, et à ne pas soumettre en l'état** : il est construit à partir de NRC (corrélation 0,68 avec S1) ; vu le score de S1
+(0,06 / 0,01, section 4.6), il hériterait du même défaut de signal. Le code reste utile comme brique (lecture du texte par blocs,
+modèle texte entraîné de zéro, lissage) si on trouve une meilleure cible intermédiaire que NRC.
 
 ---
 
@@ -191,6 +296,7 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 **R2 — Les discours thématiques sont plus « intenses » que la moyenne de leur parlement.**
 - z-arousal positif pour presque tous les couples (thème, parlement), sauf en Italie (proche de 0) et « Institutions » au Congrès (−0,09).
 - **« International & défense » est le thème le plus intense partout** (+0,32 à +0,42 en France, au Royaume-Uni et aux États-Unis ; +0,13 en Italie). C'est le résultat le plus homogène d'un parlement à l'autre.
+- ⚠️ **Biais de recouvrement thème / lexique** : les mots qui repèrent « International & défense » (guerre, attaque, terrorisme…) ont eux-mêmes un arousal élevé dans NRC. Une partie de l'écart est donc mécanique. Testé en v2 (discours ≥ 50 mots, section 10 du notebook) ; on privilégie les évolutions dans le temps aux niveaux.
 - ⚠️ **Biais probable de longueur** : les discours sans thème sont souvent courts et procéduraux, donc peu émotionnels. Une partie de l'écart vient sans doute de la longueur ou du caractère « de fond » du discours, pas du thème lui-même. → à corriger (voir « Prochaines corrections »).
 
 **R3 — Valence : les parlements se distinguent plus que les thèmes.**
@@ -202,7 +308,7 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 - ⚠️ **Italie** : tous les thèmes ont un écart d'environ +0,21. Leurs pentes propres sont faibles (+0,01 à +0,05), donc c'est la pente de l'ensemble du parlement italien qui est fortement négative (environ −0,19 par décennie). Probablement un changement dans la composition des discours sans thème (plus d'interventions courtes au fil du temps), pas une hausse réelle sur les thèmes. **Cette mesure n'est pas fiable telle quelle pour l'Italie.**
 - Aucun intervalle de confiance n'est encore calculé : impossible de dire si des écarts de ±0,05 sont significatifs.
 
-**Prochaines corrections (notebook v2)**
+**Prochaines corrections (notebook v2)** — *faites le 28/11, voir section 7 (C9, C10, C11) et la section 10 du notebook*
 1. **Contrôler la longueur** : standardiser l'émotion à longueur de discours comparable (résidu d'une régression sur `log_n_words` dans chaque parlement).
 2. **Changer la référence des tendances** : comparer chaque thème à l'ensemble des discours *thématiques* (ou de longueur comparable) du même parlement, plutôt qu'à tous les discours.
 3. **Intervalles de confiance** (bootstrap) sur les pentes et les écarts.
@@ -236,14 +342,53 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 
 ---
 
-## 7. Prochaines étapes
+## 7. Corrections du 28/11 matin — fil conducteur de la méthode (pour le pitch et l'article)
 
-- [ ] Récupérer `y_train` et la métrique officielle (HFactory) → premier score réel en mode rapide, puis première soumission.
-- [ ] Lancer `task2_themes.ipynb` sur Colab ; mesurer la précision du repérage sur `theme_examples.csv`.
-- [ ] Refaire les analyses de la tâche 2 avec les vraies cibles une fois `y_train` disponible.
-- [ ] Activer les features texte (TF-IDF + SVD) et mesurer le gain par rapport au modèle sans texte.
-- [ ] Explicabilité SHAP, globale et par parlement (piste 3).
+> Chaque ligne : ce qui n'allait pas, ce qu'on a changé, pourquoi. C'est l'histoire « de la donnée brute au résultat robuste » à raconter dans la section III de l'article et dans le pitch.
+
+| # | Problème repéré | Correction appliquée | Pourquoi c'est important | Fichier |
+|---|---|---|---|---|
+| C1 | La sortie d'une cellule de `test.ipynb` affichait la liste du Google Drive personnel d'un membre (noms de documents d'identité, codes de récupération) | Ligne de diagnostic supprimée, sorties vidées, règle « vider les sorties avant commit » | Le dépôt deviendra public (art. 10) ; protection des données personnelles. **Reste à faire avant publication : nettoyer l'historique Git ou recréer un dépôt propre** | `src/test.ipynb` |
+| C2 | La vérification CSV ↔ Parquet signalait 1,6 million de fausses erreurs (comparaison de types différents) et appelait une variable jamais créée | Comparaison réécrite à types égaux (float32 des deux côtés), contrôle du nombre de lignes attendu (détecte un fichier tronqué), imports complets | Un contrôle qui crie au loup n'est plus regardé ; l'incident du fichier tronqué (§ 4.2) aurait été détecté tout de suite | `src/test.ipynb` |
+| C3 | Aucun moyen de prédire sans réentraîner | `src/predict.py` : inférence seule à partir d'un dossier `inference/` exporté par le notebook (modèles, configuration, catégories) ; le notebook vérifie que l'export redonne les mêmes prédictions | **Évaluation du code dimanche 16h** : prétraitement + inférence sur 10 000 lignes en direct, sinon disqualification. Testé : 3 000 lignes en 0,4 s | `src/predict.py`, `task1_pipeline.ipynb` §6–7 |
+| C4 | Prétraitement écrit à un seul endroit, risque d'écart entre entraînement et inférence | Fonction `prepare_features` unique, copiée à l'identique dans le notebook et `predict.py` ; catégories de parlement figées et exportées | Un modèle évalué avec un prétraitement différent donne de mauvaises prédictions sans message d'erreur | idem |
+| C5 | Validation croisée non groupée : ≈ 11 % des discours ont un texte présent plusieurs fois (« Très bien ! », « Favorable. ») | Plis attribués par hachage du texte : tous les exemplaires d'un texte dans le même pli | Sinon le modèle est évalué sur des textes déjà vus : score local trop optimiste, soumissions gaspillées (10 maximum) | `task1_pipeline.ipynb` |
+| C6 | Texte réduit à 32 composantes SVD : l'essentiel de l'information lexicale perdue | TF-IDF par hachage (mots + paires de mots, 2²⁰ colonnes, sans vocabulaire en mémoire) → Ridge par cible → prédiction **hors pli** ajoutée aux variables de LightGBM | L'émotion est portée par les mots ; le hachage tient dans la RAM de Colab sur 870 000 textes ; le hors-pli évite la fuite | idem |
+| C7 | Version complète = 5 plis × 2 cibles sur 2 cœurs : plusieurs heures, et prédiction = moyenne de 5 modèles | Réentraînement final unique par cible sur toutes les lignes, avec (itérations trouvées en validation) × 1,1 | Plus rapide, utilise toutes les données, inférence plus simple (1 modèle par cible) | idem |
+| C8 | Noms des colonnes de soumission : risque de modification | Noms et ordre pris du gabarit `y_test_zero.csv`, contrôle bloquant avant écriture | Consigne des organisateurs : « ne pas changer le nom des en-têtes » | idem |
+| C9 | Tendances « au-delà du thème » (v1) biaisées par la longueur et la composition (artefact italien), sans intervalle de confiance | Section 10 de `task2_themes.ipynb` : régression par parlement avec effets fixes année + longueur + thème × tendance, erreurs groupées par jour de séance, Sénat ≥ 2003 | Répond précisément à « au-delà de ce que le thème seul explique » ; chaque année est comparée à elle-même ; IC 95 % | `task2_themes.ipynb` §10 |
+| C10 | Recouvrement thème / lexique NRC (vocabulaire du thème = vocabulaire émotionnel) | Spécification de robustesse sur les discours ≥ 50 mots ; seuls les résultats stables entre spécifications sont retenus | Évite de présenter un artefact de mesure comme un résultat | idem |
+| C11 | Analyse de la tâche 2 limitée au proxy NRC | Bascule automatique sur les cibles officielles dès que `y_train.csv` est présent (train) ; l'Italie reste au proxy, signalé | Les conclusions portent sur la même mesure que le leaderboard | idem |
+| C12 | Plan de l'article hors format | `ARTICLE_PLAN.md` réécrit selon les sections imposées : I (dont **présentation de l'équipe**), III (dont **frugalité, robustesse, équité**), IV (dont **contrôles** et **questions ouvertes**) ; II pour le livre blanc ; pitch : 2–3 orateurs, 180 s | Sections obligatoires ; dépassement de pages = disqualification | `ARTICLE_PLAN.md` |
+| C13 | Chemins figés sur Colab | Les trois notebooks fonctionnent aussi en local (`TEAM5_DRIVE_ROOT`) | Permet de répéter l'évaluation du code hors Colab | notebooks |
+| C14 | Journal : affirmation inexacte sur le lexique (« version française ») et constat 1 établi sur l'échantillon | Constats 1 et 3 corrigés (§ 2) | Rigueur : chaque affirmation de l'article doit être vérifiable | `JOURNAL.md` |
+
+**Vérifications faites** (données de démonstration : échantillon de 10 000 discours, cibles simulées) : les trois notebooks s'exécutent de bout en bout ; `predict.py` reproduit exactement les prédictions du notebook (écart 0) ; mode rapide et mode complet testés ; reprise après coupure prévue.
+
+---
+
+**Statut après l'annonce « non supervisé » (28/11, après ces corrections)** : il n'y aura pas de `y_train` (section 4.4).
+- **Toujours valables** : C1, C2, C4 (prétraitement unique), C8, C9, C10, C12, C13, C14.
+- **Sans objet pour le leaderboard, conservés comme trace de la démarche** : C3 (`predict.py` d'un modèle supervisé), C5, C6, C7 (validation et modèle supervisés), C11 (bascule sur `y_train`).
+- **À adapter** : si l'évaluation du code de dimanche 16h (« prétraitement + inférence sur 10 000 lignes ») s'applique toujours, `predict.py` doit calculer nos scores non supervisés (S1, S2…) à la place du modèle LightGBM.
+
+---
+
+## 8. Prochaines étapes
+
+- [x] ~~Récupérer `y_train`~~ → pas de `y_train` : tâche non supervisée, métrique CCC, échelle [-1, 1] (section 4.4).
 - [x] Choisir la question d'innovation : piste 2 + piste 1 (+ piste 3) — voir section 5 et `ARTICLE_PLAN.md`.
+- [ ] **Sécurité** : régénérer les codes de récupération concernés par la fuite C1 ; avant de rendre le dépôt public, nettoyer l'historique Git (sorties de `test.ipynb` dans les commits `3c07b4c` à `81b7de1`).
+- [ ] Plateforme HFactory : valence et arousal sont deux concours séparés (soumissions et leaderboards distincts, date limite dimanche 16h) → vérifier le format du fichier d'exemple de chaque concours et le nombre de soumissions par concours.
+- [ ] Lancer `task1_unsupervised.ipynb` sur Colab, puis soumission #1 (S1) et #2 (S2).
+- [ ] Demander aux organisateurs : usage du lexique NRC VAD complet autorisé ? évaluation du code toujours prévue pour une approche non supervisée ?
+- [ ] Adapter `predict.py` aux scores non supervisés si l'évaluation du code est maintenue.
+- [ ] Refaire la comparaison des années train / vrai test (constat 1).
+- [ ] Lancer `task2_themes.ipynb` jusqu'à la section 10 ; ne retenir que les couples « robustes ».
+- [ ] Mesurer la précision du repérage sur `theme_examples.csv`.
+- [ ] Tâche 2 : utiliser le meilleur score de la tâche 1 (selon le leaderboard) comme mesure d'émotion à la place du proxy brut.
+- [ ] Piste 3 (explicabilité) : à repenser sans modèle supervisé (quelles statistiques NRC portent le score ; robustesse du classement des thèmes selon le candidat).
+- [ ] Italie : appliquer le même score (S1/S2) pour une mesure commune aux cinq parlements.
 
 ---
 
@@ -253,3 +398,8 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 |---|---|---|---|---|
 | 2026-11-28 | Pipeline Colab tâche 1 : chargement des Parquet et contrôles | Train : 869 896 × 218; test : 372 812 × 218; 217 variables chargées; IDs test alignés sur le gabarit | — | Cibles du gabarit : `valence_chunks_weighted_mean`, `arousal_chunks_weighted_mean`. `y_train.csv` absent : entraînement, CV, métriques et soumission non exécutés. TF-IDF/SVD désactivé. |
 | 2026-11-28 | Pipeline tâche 1 complété (mode rapide, reprise, scores par parlement) ; notebook tâche 2 (repérage des thèmes) écrit | — | — | En attente de `y_train` ; notebooks à exécuter sur Colab |
+| 2026-11-28 | Corrections C1–C14 (validation groupée, Ridge TF-IDF hors pli, réentraînement final, `predict.py`, régressions v2 tâche 2) | Testé sur données de démonstration | — | Pipeline prêt pour `y_train` ; scores réels à venir |
+| 2026-11-28 | Organisateurs : tâche 1 non supervisée, CCC, [-1, 1], 10 soumissions. Notebook `task1_unsupervised.ipynb` écrit (candidats S1–S4) | — | — | À lancer sur Colab ; soumission #1 = S1 |
+| 2026-11-28 | `task1_unsupervised.ipynb` exécuté : 6 candidats ; S3 ≈ S1 (CCC 0,985–0,988) écarté | CCC entre candidats (train) | — | Soumission #1 = S1 dans les deux concours |
+| 2026-11-28 | **Soumission #1 : S1 (NRC linéaire)** dans les deux concours | — | **CCC valence 0,06 · arousal 0,01** | Très faible : la moyenne NRC n'est pas (ou très peu) la cible. Voir analyse section 4.6 |
+

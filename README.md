@@ -11,12 +11,31 @@ Predicting the emotionality (valence & arousal) of parliamentary speeches
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
-Place the organisers' files in `../Hi!ckathon-Challenge/` (they are **not** versioned — confidential, rules art. 7 bis & 13), then:
-```bash
-.venv/bin/python src/convert_to_parquet.py   # CSV -> data/*.parquet (float32)
-.venv/bin/python src/eda.py                  # tables + figures in reports/
-.venv/bin/python src/baseline.py --y <y_train.csv>   # LightGBM, 5-fold CV stratified by parliament
+Les fichiers des organisateurs ne sont **jamais** versionnés (confidentiels, règlement art. 7 bis et 13).
+
+## Organisation des dossiers (Drive ou local)
 ```
+<racine>/                      # MyDrive sur Colab, ou TEAM5_DRIVE_ROOT en local
+├── Hi!ckathon-Challenge/      # fichiers des organisateurs (x_train_final.csv, x_test_final.csv, y_test_zero.csv, y_train.csv…)
+└── team5/
+    ├── data/                  # Parquet produits par test.ipynb
+    ├── task1_outputs/run_*/   # modèles, soumission, dossier inference/
+    └── task2_outputs/         # tableaux et figures de la tâche 2
+```
+
+## Enchaînement
+| Étape | Fichier | Ce qu'il fait |
+|---|---|---|
+| 1 | `src/test.ipynb` | CSV → Parquet (float32) + vérification ligne à ligne |
+| 2 | `src/task1_pipeline.ipynb` | Tâche 1 : validation groupée par texte, Ridge TF-IDF hors pli + LightGBM, réentraînement final, soumission, export `inference/` |
+| 3 | `src/predict.py` | **Inférence seule** (évaluation du code) : `python src/predict.py --bundle <run>/inference --input data/test.parquet --nrows 10000` |
+| 4 | `src/task2_themes.ipynb` | Tâche 2 : repérage des thèmes, régressions à effets fixes (section 10), robustesse |
+
+Les notebooks tournent sur Colab ou en local (`TEAM5_DRIVE_ROOT=<racine>`). **Vider les sorties avant chaque commit** si elles contiennent autre chose que des agrégats.
+
+Historique et justification de chaque choix : `JOURNAL.md` (corrections du 28/11 : section 7). Plan de l'article : `ARTICLE_PLAN.md`.
+
+Anciens scripts conservés pour mémoire : `src/convert_to_parquet.py`, `src/eda.py`, `src/baseline.py` (remplacé par `task1_pipeline.ipynb`).
 
 ## Conversion CSV → parquet float32 (`src/convert_to_parquet.py`)
 
