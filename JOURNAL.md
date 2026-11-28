@@ -177,8 +177,37 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 - Les traductions EN / IT d'un même terme n'ont pas forcément la même fréquence d'usage : les taux de couverture ne sont pas strictement comparables entre langues.
 - Les pentes décrivent une corrélation avec le temps, pas une cause ; la rupture de transcription du Sénat en 2002 (constat 4) peut créer une fausse tendance.
 
-### Résultats
-*À compléter après l'exécution sur Colab : couverture par thème, précision du repérage, thèmes dont l'émotionnalité monte le plus vite.*
+### Résultats — première exécution Colab (28/11), émotion mesurée par le proxy NRC
+
+**Exécution** : 869 896 discours du train (5,1 min), 372 812 du test (2,2 min), 438 394 discours italiens (2,4 min, 2006–2022).
+Le test contient exactement 93 203 discours par parlement. Le dictionnaire est cohérent : 50 termes par thème et par langue, aucun terme partagé entre deux thèmes. Le test sur phrases inventées donne le résultat attendu (un « budget » isolé n'est pas repéré).
+
+**R1 — Environ trois quarts des discours n'abordent aucun des 10 thèmes.**
+- Discours avec au moins un thème : 20 % (Italie) à 31 % (Communes) ; 18 % des discours ont exactement un thème, 6 % en ont deux ou plus.
+- Hypothèse : beaucoup de discours sont des interventions courtes ou de procédure (ouverture de séance, rappels au règlement).
+- Les thèmes les plus fréquents sont « Institutions & démocratie » (5 à 13 %) et « Économie & emploi » (3 à 9 %). « International & défense » est bien plus présent aux Communes (4,9 %) et au Congrès (6,7 %) qu'en France (0,6 à 1,3 %).
+- ⚠️ « Institutions & démocratie » atteint 12,8 % en Italie et 10,5 % au Congrès : peut-être gonflé par des termes de procédure. À vérifier avec `theme_examples.csv`.
+
+**R2 — Les discours thématiques sont plus « intenses » que la moyenne de leur parlement.**
+- z-arousal positif pour presque tous les couples (thème, parlement), sauf en Italie (proche de 0) et « Institutions » au Congrès (−0,09).
+- **« International & défense » est le thème le plus intense partout** (+0,32 à +0,42 en France, au Royaume-Uni et aux États-Unis ; +0,13 en Italie). C'est le résultat le plus homogène d'un parlement à l'autre.
+- ⚠️ **Biais probable de longueur** : les discours sans thème sont souvent courts et procéduraux, donc peu émotionnels. Une partie de l'écart vient sans doute de la longueur ou du caractère « de fond » du discours, pas du thème lui-même. → à corriger (voir « Prochaines corrections »).
+
+**R3 — Valence : les parlements se distinguent plus que les thèmes.**
+- Au Sénat, les discours thématiques ont une valence plus positive que la moyenne (+0,06 à +0,23) ; aux Communes, au Congrès et en Italie, elle est presque toujours plus négative.
+- Les thèmes les plus négatifs hors de France sont « Finances publiques » et « Immigration & asile » (environ −0,21 à −0,31).
+
+**R4 — Tendances « au-delà du thème » : effets faibles, et un artefact en Italie.**
+- Hors Italie, les écarts de tendance sont faibles (environ ±0,05 écart-type par décennie). Hausses relatives : au Congrès, « Numérique, IA & info » (+0,075), « Retraites & social » et « Santé » (+0,054) ; à l'Assemblée, « Institutions » et « Immigration » (+0,05). Baisses relatives : aux Communes, « Institutions », « Europe », « International » (−0,03 à −0,05), alors que leur arousal augmente en valeur absolue (+0,05 à +0,07 par décennie) : c'est l'ensemble des Communes qui monte plus vite.
+- ⚠️ **Italie** : tous les thèmes ont un écart d'environ +0,21. Leurs pentes propres sont faibles (+0,01 à +0,05), donc c'est la pente de l'ensemble du parlement italien qui est fortement négative (environ −0,19 par décennie). Probablement un changement dans la composition des discours sans thème (plus d'interventions courtes au fil du temps), pas une hausse réelle sur les thèmes. **Cette mesure n'est pas fiable telle quelle pour l'Italie.**
+- Aucun intervalle de confiance n'est encore calculé : impossible de dire si des écarts de ±0,05 sont significatifs.
+
+**Prochaines corrections (notebook v2)**
+1. **Contrôler la longueur** : standardiser l'émotion à longueur de discours comparable (résidu d'une régression sur `log_n_words` dans chaque parlement).
+2. **Changer la référence des tendances** : comparer chaque thème à l'ensemble des discours *thématiques* (ou de longueur comparable) du même parlement, plutôt qu'à tous les discours.
+3. **Intervalles de confiance** (bootstrap) sur les pentes et les écarts.
+4. **Sénat** : refaire les tendances sur 2003+ (rupture de transcription en 2002, constat 4).
+5. **Mesurer la précision du repérage** en relisant `theme_examples.csv` (150 exemples), en particulier « Institutions & démocratie ».
 
 ---
 
