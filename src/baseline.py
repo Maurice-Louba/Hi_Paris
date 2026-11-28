@@ -1,7 +1,9 @@
 # The present code is developed during a contest called « HI!CKATHON » organized at the
 # request of HEC Paris and Institut Polytechnique de Paris, in the context of the Hi ! PARIS Center
 # License: LGPL v3
-"""Baseline: one LightGBM regressor per target, 5-fold CV stratified by parliament.
+"""[REMPLACÉ par src/task1_pipeline.ipynb + src/predict.py le 28/11 — conservé pour mémoire]
+
+Baseline: one LightGBM regressor per target, 5-fold CV stratified by parliament.
 
 Real run (once y_train is released):
     python src/baseline.py --y path/to/y_train.csv [--targets valence arousal] [--sample 200000]
