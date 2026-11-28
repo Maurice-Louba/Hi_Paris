@@ -309,6 +309,48 @@ d'une nouvelle variable → #6–7 mesures → #8 combinaison → #9–10 réser
 
 ---
 
+### 4.10 Soumission 6 : combinaison et recalage à partir de quatre scores → CCC 0,43 (valence) et 0,42 (arousal) — `src/calibrate_from_leaderboard.py`
+
+**Hypothèses**
+- **H1 (échelle, confirmée en 4.8)** : la cible est sur l'échelle de NRC brut [0, 1].
+- **H2 (modèle linéaire)** : la cible y est liée linéairement à nos variables. Le score d'une prédiction p donne alors une équation :
+  CCC = 2·cov(p, y) / (var p + σ² + (moyenne p − μ)²), où μ et σ sont la moyenne et l'écart-type de y.
+- **H3 (arrondi)** : chaque score affiché est exact à ± 0,005 près.
+- **H4 (même cible sur tout le test)** : le leaderboard intermédiaire est représentatif du test complet.
+
+**Méthode**
+1. Quatre scores connus par axe : S1 (2·NRC − 1), S0 (NRC brut), q90 ou morceaux de 10 mots (`sub_L_q90V_chunk10A`), soumission 4.
+2. Tirage de couples (μ, σ). On ne garde que les **scénarios** qui reproduisent tous ces scores à l'arrondi près
+   (≈ 2 400 en valence, 2 500 en arousal). Chaque scénario donne cov(variable, y), donc les poids de la régression de y sur nos variables.
+3. Poids = direction médiane sur les scénarios ; centre et écart-type de la prédiction choisis pour maximiser
+   (médiane + 5e centile) du CCC attendu, pour rester bon dans les scénarios défavorables.
+
+**Ce que la méthode a estimé**
+
+| | Valence | Arousal |
+|---|---|---|
+| Moyenne de la cible (5 % / médiane / 95 %) | 0,483 / 0,498 / 0,513 | 0,395 / 0,473 / 0,532 |
+| Écart-type de la cible | 0,075 / 0,093 / 0,106 | 0,039 / 0,077 / 0,120 |
+| Variables combinées (poids normalisés) | 0,953 × NRC moyen − 0,304 × q90 | −0,466 × NRC moyen − 0,068 × morceaux de 10 mots + 0,882 × emphase |
+| Centre / écart-type retenus | 0,505 / 0,100 | 0,459 / 0,075 |
+| CCC attendu (médiane) | 0,40 | 0,43 |
+| **CCC obtenu** | **0,43** | **0,42** |
+
+**Lecture**
+- **Valence** : on garde presque la même combinaison que la #4 (corrélation 0,994 entre les deux fichiers). Le gain vient du **recentrage** :
+  la cible est vers 0,50 et non 0,56, et notre #4 était placée trop haut.
+- **Arousal** : le signal change (corrélation 0,84 avec la #4). L'emphase est renforcée et une partie de la moyenne NRC est **soustraite**.
+  Interprétation : ce que la cible appelle arousal est mieux décrit par l'emphase que par le lexique.
+- Résultats conformes aux prévisions (dans la fourchette 5–95 %), ce qui appuie H2.
+
+**Limites (à reprendre dans l'article)**
+- **Surapprentissage du leaderboard** : 4 à 5 réglages (μ, σ, poids) tirés de quelques scores arrondis. Le classement final porte sur une autre partie du test.
+- Les variables restent du lexique et de l'emphase : le plafond de corrélation estimé est d'environ 0,4 en valence, entre 0,4 et 0,8 en arousal.
+  Pour aller plus loin, il faut **de nouvelles variables**, pas un nouveau recalage.
+- Le script lit des fichiers de soumission précédents (`sub_L_q90V_chunk10A.csv`, `submission_4_blendV_emphA.csv`) : ils doivent être présents (jamais dans Git).
+
+---
+
 ## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
 
 **But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).
@@ -463,3 +505,4 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 | 2026-11-28 13h30 | Combinaison à partir des scores obtenus : valence = (moyenne NRC − 0,3 × q90) recentrée, dispersion ×1,75 ; arousal = composite emphase. `submission_4_blendV_emphA.csv` | Estimation à partir des moments : valence médiane ≈ 0,40 (0,30–0,50) | à venir | Un poids ajusté sur le leaderboard intermédiaire : risque de surapprentissage, à déclarer dans les limites |
 | 2026-11-28 14h | Fichiers candidats poussés : `submission_4_blendV_emphA.csv` (conseillé : valence combinée, arousal emphase) et `submission_5_allmeasured.csv` (repli : arousal = moyenne − 0,25 × q90 par morceaux, ×1,5 ; estimation ≈ 0,16) | Estimations à partir des moments | à venir | Un seul envoi à la fois |
 | 2026-11-28 14h30 | **Soumission `submission_4_blendV_emphA.csv`** | Prévu : V ≈ 0,39 (0,31–0,45) ; A inconnu | **CCC valence 0,33 · arousal 0,33** | L'emphase (« ! », intensificateurs, idée de Malik) porte l'arousal (0,13 → 0,33) ; valence en bas de la fourchette. `submission_6_calibrated.csv` préparé avec ces scores (réglages estimés à partir des moments) |
+| 2026-11-28 15h30 | **Soumission `submission_6_calibrated.csv`** : valence = 0,953 × NRC − 0,304 × q90, centre 0,505, écart-type 0,100 ; arousal = 0,882 × emphase − 0,466 × NRC − 0,068 × morceaux, centre 0,459, écart-type 0,075 (section 4.10, `src/calibrate_from_leaderboard.py`) | Prévu : V ≈ 0,40 (0,37–0,45) ; A ≈ 0,43 (0,38–0,47) | **CCC valence 0,43 · arousal 0,42** | Meilleur score à ce jour. Conforme aux prévisions. Gain valence = recentrage ; gain arousal = plus d'emphase, moins de NRC. Risque de surapprentissage du leaderboard |
