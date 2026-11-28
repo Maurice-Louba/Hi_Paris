@@ -9,6 +9,7 @@ data/
 Hi!ckathon-Challenge/
 Hi!ckathon2026-Participants/
 submissions/
+models/
 
 # --- Environment / caches ---
 .venv/
