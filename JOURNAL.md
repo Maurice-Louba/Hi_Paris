@@ -37,7 +37,7 @@
 
 ### 1.2 Conversion des données en parquet — `src/convert_to_parquet.py`
 - `x_train_final.csv` : **2 Go**, 869 896 discours × 218 colonnes → `data/train.parquet` : **482 Mo**.
-- `sample_x_test.csv` : 10 000 discours → `data/test.parquet`.
+- `x_test_final.csv` : 372 812 discours × 218 colonnes → `data/test.parquet` : 210,1 Mo.
 - **Choix** : lecture par blocs de 50 000 lignes, features numériques en `float32`, dates converties en `datetime`, compression zstd.
 - **Pourquoi** :
   - la machine a 15 Go de RAM : charger 2 Go de CSV en `float64` (≈ 1,5 Go en mémoire rien que pour les nombres, plus le texte) est risqué ;
