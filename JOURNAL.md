@@ -265,7 +265,7 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 
 ## 8. Prochaines étapes
 
-- [ ] Récupérer `y_train` et la métrique officielle → `task1_pipeline.ipynb` en mode rapide, première soumission (noter le score local ET le leaderboard).
+- [x] ~~Récupérer `y_train`~~ : aucune étiquette ne sera fournie (section 9) ; tâche 1 non supervisée.
 - [ ] Corrélation de chaque cible avec `nrc_V_mean` / `nrc_A_mean` : cible lexicale ou non ? (oriente la suite du modèle)
 - [ ] Répéter l'évaluation du code : télécharger `inference/`, lancer `python src/predict.py --bundle … --input … --nrows 10000` sur une machine propre.
 - [ ] Refaire la comparaison des années train / vrai test (constat 1).
@@ -278,6 +278,21 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 
 ---
 
+## 9. Samedi 28/11, 10h30 — Pivot : tâche 1 non supervisée
+
+> Détail complet, hypothèses et formules : `docs/TACHE1_NON_SUPERVISEE.md`.
+
+| # | Constat / problème | Décision | Pourquoi | Fichier |
+|---|---|---|---|---|
+| C15 | Les organisateurs annoncent : pas d'étiquettes (`y_train` ne sera pas fourni), métrique CCC de Lin, deux leaderboards (Valence, Arousal), classement final sur un autre sous-ensemble ; `y_test_sample.csv` = gabarit rempli de zéros | Abandon du supervisé pour la tâche 1 ; on construit des scores sans étiquette et on les cale sur l'échelle de NRC | Rien à apprendre sans cible ; le CCC punit autant l'échelle que le signal | `docs/TACHE1_NON_SUPERVISEE.md` |
+| C16 | S1 (NRC ramené sur −1 à 1) : 0,06 en valence | S2 = NRC brut sur 0 à 1 : 0,27 / 0,13, comme les autres équipes | Avec le CCC, une erreur d'échelle détruit le score même si le signal est bon | `submissions/` |
+| C17 | Écart-type de NRC très dépendant de la longueur (0,134 → 0,027) | Mode `length` (H1) : dispersion uniformisée par tranche de longueur, niveau de chaque tranche conservé | Le lexique est bruité sur les textes courts et écrasé sur les longs ; un modèle ne l'est pas | `src/unsupervised.py` |
+| C18 | « ! » dans 24 % des discours FR, ≈ 0 % UK/US ; arousal NRC insensible à l'emphase et classant la France sous UK/US ; une équipe passe de 0,13 à 0,52 en arousal | Mode `composite` (H8) : ½ lexique + ½ emphase | L'arousal d'un modèle de texte réagit à l'emphase | `src/unsupervised.py` |
+| C19 | Deux S3 en concurrence dans l'équipe (`S3_stretch` : étirement ; `S3_longueur` : longueur) | Un seul fichier par tour, une hypothèse par leaderboard ; l'étirement (H2) testé au tour 4 sur le meilleur signal ; plancher à 0 à ajouter à `S3_stretch` | Chaque leaderboard ne lit que sa colonne ; 10 envois seulement ; l'information d'échelle resservira pour tous les signaux | `docs/TACHE1_NON_SUPERVISEE.md` § 5 |
+| C20 | Le fichier de test local était encore l'échantillon de 10 000 lignes | Reconversion de `x_test_final.csv` (372 812 lignes) ; le script vérifie l'ordre des id contre le gabarit et refuse sinon | Le contrôle a bloqué une soumission fausse | `src/unsupervised.py` |
+
+---
+
 ## Journal des résultats
 
 | Date / heure | Expérience | Validation (RMSE / R²) | Leaderboard | Commentaire |
@@ -285,3 +300,6 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 | 2026-11-28 | Pipeline Colab tâche 1 : chargement des Parquet et contrôles | Train : 869 896 × 218; test : 372 812 × 218; 217 variables chargées; IDs test alignés sur le gabarit | — | Cibles du gabarit : `valence_chunks_weighted_mean`, `arousal_chunks_weighted_mean`. `y_train.csv` absent : entraînement, CV, métriques et soumission non exécutés. TF-IDF/SVD désactivé. |
 | 2026-11-28 | Pipeline tâche 1 complété (mode rapide, reprise, scores par parlement) ; notebook tâche 2 (repérage des thèmes) écrit | — | — | En attente de `y_train` ; notebooks à exécuter sur Colab |
 | 2026-11-28 | Corrections C1–C14 (validation groupée, Ridge TF-IDF hors pli, réentraînement final, `predict.py`, régressions v2 tâche 2) | Testé sur données de démonstration | — | Pipeline prêt pour `y_train` ; scores réels à venir |
+| 2026-11-28 10:45 | S1 : NRC × 2 − 1 (échelle −1 à 1) | — | V 0,06 | Erreur d'échelle (C16) |
+| 2026-11-28 11:07 | S2 : NRC brut (0 à 1) | — | V 0,27 · A 0,13 | Base confirmée |
+| 2026-11-28 11:55 | S3 : valence `length` (H1), arousal `composite` (H8) | — | à venir | Voir `docs/TACHE1_NON_SUPERVISEE.md` § 7 |
