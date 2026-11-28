@@ -21,3 +21,7 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 .DS_Store
+
+# NRC VAD lexicon (non-commercial licence): never commit
+lexiques/
+*NRC-VAD*
