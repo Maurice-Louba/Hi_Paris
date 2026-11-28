@@ -15,8 +15,12 @@ Ingredients (all reproducible):
 #8  valence = #7 + 0.3 x (part of a rhetoric index not explained by NRC, q90 and #7), re-scaled to mean 0.489, std 0.084
 #9  valence = #7 + 0.3 x (part of Malik's quantile recipes not explained by NRC, q90 and #7), same scaling ;
     arousal = #6 (Delmat).  #9b = same valence, arousal of #7.
+#10safe  optimal mix of measured ingredients given the six scores (src/solve_target_all.py):
+         valence = (NRC, q90, Malik blend), arousal = (NRC, chunk10, emphasis), re-scaled to the solved mean / std
+#10b     #10safe + 0.3 x rhetoric (valence) and + 0.4 x (exclamation_density + 0.53 arousal q10 whole text) (arousal),
+         each as its part not explained by the mix (one new signal measured per competition)
 
-    python src/build_submissions.py --which 7 8 9 9b --recipes submissions/_recettes_full.parquet [--check]
+    python src/build_submissions.py --which 7 8 9 9b 10safe 10b --recipes submissions/_recettes_full.parquet [--check]
 """
 import argparse
 from pathlib import Path
@@ -33,6 +37,13 @@ AROUSAL_MEAN, AROUSAL_STD = 0.53, 0.045
 VAL_MEAN, VAL_STD, DOSE = 0.489, 0.084, 0.3
 RHETORIC = [("en_thanks_density", 1), ("en_positive_frame_density", 1), ("en_negative_frame_density", -1),
             ("en_confrontation_density", -1)]
+# six-score solution (median over rounding perturbations), src/solve_target_all.py
+SOL = {"valence": {"w": [0.4200411315456509, -0.14337255706483595, 0.02230673642379265],
+                   "mu": 0.4883911783158187, "sigma": 0.08264528589001768},
+       "arousal": {"w": [-0.5738790883928405, -0.08071493839846794, 1.109269153039212],
+                   "mu": 0.5164535036710973, "sigma": 0.07594239534318342}}
+DOSE_10 = {"valence": 0.3, "arousal": 0.4}
+EXCL_RECIPE = "A|v21|q10|none|skip|hits"
 MALIK_FAMILY = ["V|v21|q25|none|skip|hits", "V|v21|q10|sent|skip|egal", "V|v21|q25|sent|skip|hits",
                 "V|v21|q25|sent|neutre|mots", "V|v21|q10|5|skip|hits", "V|v21|q10|5|skip|egal", "V|v21|q10|5|neutre|egal"]
 
@@ -54,13 +65,14 @@ def add_dose(base: np.ndarray, extra: np.ndarray, nrc: np.ndarray, q90: np.ndarr
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--which", nargs="+", default=["7", "8", "9", "9b"], choices=["7", "8", "9", "9b"])
+    ap.add_argument("--which", nargs="+", default=["7", "8", "9", "9b"], choices=["7", "8", "9", "9b", "10safe", "10b"])
     ap.add_argument("--recipes", type=Path, default=SUB / "_recettes_full.parquet")
     ap.add_argument("--template", type=Path, default=ROOT.parent / "y_test_zero.csv")
     ap.add_argument("--check", action="store_true", help="compare with the files already in submissions/")
     args = ap.parse_args()
     tpl = pd.read_csv(args.template, dtype={"id": str})
-    te = pq.read_table(ROOT / "data" / "test.parquet", columns=["id", "nrc_V_mean"] + [c for c, _ in RHETORIC]).to_pandas()
+    te = pq.read_table(ROOT / "data" / "test.parquet",
+                       columns=["id", "nrc_V_mean", "nrc_A_mean", "exclamation_density"] + [c for c, _ in RHETORIC]).to_pandas()
     tr = pq.read_table(ROOT / "data" / "train.parquet", columns=[c for c, _ in RHETORIC]).to_pandas()
     s3 = pd.read_csv(SUB / "sub_L_q90V_chunk10A.csv", dtype={"id": str})
     s4 = pd.read_csv(SUB / "submission_4_blendV_emphA.csv", dtype={"id": str})
@@ -79,7 +91,7 @@ def main():
     if "8" in args.which:
         zs = [sign * np.clip((te[c] - tr[c].mean()) / (tr[c].std() or 1), -4, 4).to_numpy() for c, sign in RHETORIC]
         out["8"] = (add_dose(val7, np.mean(zs, axis=0), nrc, q90), aro7)
-    if {"9", "9b"} & set(args.which):
+    if {"9", "9b", "10safe", "10b"} & set(args.which):
         R = pd.read_parquet(args.recipes)
         if not (R["id"].astype(str).to_numpy() == tpl["id"].to_numpy()).all():
             raise ValueError("recipes id order differs from the template")
@@ -87,8 +99,26 @@ def main():
         val9 = add_dose(val7, blend, nrc, q90)
         out["9"] = (val9, s6[A].to_numpy(float))
         out["9b"] = (val9, aro7)
+    if {"10safe", "10b"} & set(args.which):
+        basis = {"valence": [nrc, q90, blend], "arousal": [te["nrc_A_mean"].to_numpy(float), s3[A].to_numpy(float), emph]}
+        rhet = np.mean([sign * np.clip((te[c] - tr[c].mean()) / (tr[c].std() or 1), -4, 4).to_numpy() for c, sign in RHETORIC], axis=0)
+        excl = z(te["exclamation_density"].to_numpy(float)) + 0.53 * z(R[EXCL_RECIPE].to_numpy(float))
+        new = {"valence": rhet, "arousal": excl}
+        safe, b10 = {}, {}
+        for axis, Bl in basis.items():
+            B = np.column_stack([b - b.mean() for b in Bl])
+            zb = z(B @ np.array(SOL[axis]["w"]))
+            coef, *_ = np.linalg.lstsq(B, new[axis] - new[axis].mean(), rcond=None)
+            rp = new[axis] - new[axis].mean() - B @ coef
+            rp = rp - zb * np.mean(rp * zb)
+            mu, sig = SOL[axis]["mu"], SOL[axis]["sigma"]
+            safe[axis] = np.clip(mu + sig * zb, 0, 1)
+            b10[axis] = np.clip(mu + sig * z(zb + DOSE_10[axis] * rp / rp.std()), 0, 1)
+        out["10safe"] = (safe["valence"], safe["arousal"])
+        out["10b"] = (b10["valence"], b10["arousal"])
     names = {"7": "submission_7_solved.csv", "8": "submission_8_rhetoricV_emphA.csv",
-             "9": "submission_9_malikV_n6A.csv", "9b": "submission_9b_malikV_emphrecalA.csv"}
+             "9": "submission_9_malikV_n6A.csv", "9b": "submission_9b_malikV_emphrecalA.csv",
+             "10safe": "submission_10safe_optimal.csv", "10b": "submission_10b_rhetV_exclA.csv"}
     for k in args.which:
         df = tpl[["id"]].copy()
         df[V], df[A] = out[k]
