@@ -39,6 +39,6 @@ def convert(src: Path, dst: Path, chunksize: int = 50_000) -> None:
 
 
 if __name__ == "__main__":
-    convert(RAW / "sample_x_test.csv", OUT / "test.parquet")
+    convert(RAW / "x_test_final.csv", OUT / "test.parquet")
     convert(RAW / "x_train_final.csv", OUT / "train.parquet")
     print("done")
