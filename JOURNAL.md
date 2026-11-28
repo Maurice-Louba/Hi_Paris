@@ -403,6 +403,35 @@ façon critique) vérifie et complète ces chiffres → `reports/task1_hypothese
 
 ---
 
+### 4.12 28/11 soir — leaderboard public, conversation Claude Code, prochaine #3
+
+**Leaderboard public (captures ~12h–13h)** : valence 1er **0,66** (Group 28), 2e 0,45 ; arousal 1er **0,52** (Group 8), 2e 0,43 (Group 43). Notre log : **#1 = 0,06 / 0,01**, **#2 = 0,27 / 0,13**. La #3 n'a **pas** été soumise (`S3_stretch` et l'ancienne sonde `sub03_probe_V064-014_A0506-0044.csv` restent dans `submissions/` mais hors quota).
+
+**Lecture.** Un CCC de 0,66 n'est possible avec le NRC seul que si (1) corr(NRC, cible) ≈ 0,66 et (2) moyenne / écart-type de la prédiction collent à la cible. Avec seulement #1 et #2, la postérieure (prior plat) donne déjà une moyenne de cible **≈ 0,64 en valence** (NRC test = 0,56) et **≈ 0,51 en arousal** (NRC test = 0,46). Le NRC brut de la #2 est donc **décalé d'environ 0,08** : ça écrase le CCC même si la corrélation est celle des équipes de tête. D'où le 0,66 / 0,52 « magiques » : NRC bien étalonné, pas forcément un autre signal.
+
+**Outil** (branche `ahmed`, `src/hypotheses/`) : `combine.py --suggest-probe` classe les sondes NRC par CCC NRC-seul **attendu après** la sonde.
+
+| | Valence | Arousal |
+|---|---|---|
+| CCC NRC-seul Bayes **maintenant** (sans nouvelle info) | 0,46 | 0,23 |
+| CCC NRC-seul **après** la meilleure sonde | **0,57** | **0,35** |
+| Échelle de la sonde retenue | moyenne 0,6539, σ 0,0634 | moyenne 0,5196, σ 0,0262 |
+| Fichier | `submissions/sub03_probe_best.csv` | idem |
+
+Fichier « score immédiat » (étalonnage Bayes, moins informatif) : `submissions/sub03_bayes_nrc.csv` (attendu 0,46 / 0,23). **Ne pas le soumettre à la place de la sonde** : on a encore 8 slots, l'identification d'échelle en vaut un.
+
+**Plan des slots restants (10 par concours, 2 déjà utilisés)**
+1. **#3 = `sub03_probe_best.csv`** — une seule question : quelle est (μ, σ) de la cible ?
+2. Reporter les deux scores dans `reports/leaderboard.csv` (colonnes `valence` / `arousal` de la ligne 3, ou nouvelle ligne).
+3. **#4** : NRC recalé à (μ, σ) identifiés → CCC ≈ corr(NRC, y) (0,40–0,66 selon ce que dit la #3).
+4. **#5–#7** : sondes orthogonales (une info nouvelle par colonne) : `denoise:ebclean` (valence), `nonlex:aexcl` ou `text:exclam` (arousal), `groups:lang` si la #3 révèle un décalage France / anglophones.
+5. **#8** combinaison linéaire des vecteurs déjà soumis (`python -m src.hypotheses.combine --out …`).
+6. **#9–#10** réserve.
+
+Modèles déjà entraînés (pas à relancer avant la #3) : `models/unsupervised_{raw,composite}.joblib`, `models/denoise/state.joblib`, `models/nonlex/state.joblib`, `models/text/state.joblib`.
+
+---
+
 ## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
 
 **But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).

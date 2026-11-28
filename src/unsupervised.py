@@ -24,7 +24,7 @@ Pipeline, per target (valence, arousal):
      prediction has the target's std).
 
 Usage:
-    python src/unsupervised.py fit [--sample 400000]        # trains, saves models/unsupervised.joblib
+    python src/unsupervised.py fit [--base raw|composite] [--sample 400000]   # saves models/unsupervised_<base>.joblib
     python src/unsupervised.py predict --x data/test.parquet --out submissions/selftrain.csv
     python src/unsupervised.py predict --x data/test.parquet --method nrc --out submissions/nrc.csv
     python src/unsupervised.py predict --x data/sample_x_test.parquet   # 10 000-row timing check
@@ -41,7 +41,11 @@ from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL_PATH = ROOT / "models" / "unsupervised.joblib"
+MODEL_DIR = ROOT / "models"
+
+
+def model_path(base: str) -> Path:
+    return MODEL_DIR / f"unsupervised_{base}.joblib"
 SEED = 42
 SOURCES = ["assemblee", "senat", "uk_commons", "us_congress"]
 TARGET_NAMES = {"V": "valence_chunks_weighted_mean", "A": "arousal_chunks_weighted_mean"}
@@ -77,14 +81,14 @@ def n_hits(df: pd.DataFrame) -> np.ndarray:
     return np.expm1(df["nrc_hit_count_log"].to_numpy(float)).round()
 
 
-def lexicon_score(df: pd.DataFrame, dim: str) -> np.ndarray:
+def lexicon_score(df: pd.DataFrame, dim: str, negation: bool = True) -> np.ndarray:
     """NRC mean of the speech; NaN when no lexicon word was found.
 
     Valence: words inside a negation scope are flipped around neutral (v -> 1 - v),
     i.e. the mean moves by frac * (1 - 2 * v_neg).
     """
     score = df[f"nrc_{dim}_mean"].to_numpy(float).copy()
-    if dim == "V":
+    if dim == "V" and negation:
         frac = df["ctx_negation_scope_hit_fraction"].fillna(0).to_numpy(float)
         v_neg = df["ctx_negation_scope_valence_mean"].fillna(0.5).to_numpy(float)
         score += frac * (1 - 2 * v_neg)
@@ -104,10 +108,14 @@ def model_features(df: pd.DataFrame) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- composite score
 class Composite:
-    """First principal component of the lexicon statistics, on the lexicon-score scale."""
+    """First principal component of the lexicon statistics, on the lexicon-score scale.
 
-    def __init__(self, dim: str):
-        self.dim, self.cols = dim, COMPOSITE_COLS[dim]
+    base="raw": no PCA and no negation correction, the score is the provided NRC mean itself
+    (isolates the smoothing hypothesis from the other two).
+    """
+
+    def __init__(self, dim: str, base: str = "composite"):
+        self.dim, self.base, self.cols = dim, base, COMPOSITE_COLS[dim]
 
     def _matrix(self, df: pd.DataFrame) -> np.ndarray:
         lex = lexicon_score(df, self.dim)
@@ -116,6 +124,9 @@ class Composite:
         return M, lex
 
     def fit(self, df: pd.DataFrame) -> "Composite":
+        if self.base == "raw":
+            self.explained = 1.0
+            return self
         M, lex = self._matrix(df)
         ok = ~np.isnan(lex)
         self.scaler = StandardScaler().fit(M[ok])
@@ -128,6 +139,8 @@ class Composite:
         return self
 
     def transform(self, df: pd.DataFrame) -> np.ndarray:
+        if self.base == "raw":
+            return lexicon_score(df, self.dim, negation=False)
         M, lex = self._matrix(df)
         out = np.full(len(df), np.nan)
         ok = ~np.isnan(lex)
@@ -147,7 +160,7 @@ def estimate_k(composite, model_pred, hits) -> tuple[float, float, float]:
     return max(s, 0.0) / c, s, c
 
 
-def fit(sample: int) -> None:
+def fit(sample: int, base: str) -> None:
     t0 = time.time()
     tr = pd.read_parquet(ROOT / "data" / "train.parquet")
     print(f"train loaded: {tr.shape} ({time.time() - t0:.0f}s)")
@@ -158,11 +171,11 @@ def fit(sample: int) -> None:
     X, hits = model_features(tr), n_hits(tr)
     artefacts = {}
     for dim in ("V", "A"):
-        comp = Composite(dim).fit(tr)
+        comp = Composite(dim, base).fit(tr)
         y = comp.transform(tr)
         lab = ~np.isnan(y)
         print(f"[{dim}] composite: PC1 explains {comp.explained:.1%} of lexicon-stat variance; "
-              f"CCC(composite, lexicon) = {ccc(lexicon_score(tr, dim)[lab], y[lab]):.3f}")
+              f"CCC(composite, lexicon) = {ccc(lexicon_score(tr, dim, negation=(base != 'raw'))[lab], y[lab]):.3f}")
 
         model = lgb.LGBMRegressor(**LGB_PARAMS)
         model.fit(X[half & lab], y[half & lab])
@@ -175,12 +188,12 @@ def fit(sample: int) -> None:
             m = (tr["source"].astype(str).to_numpy()[~half] == src) & okb
             print(f"      {src:12s} CCC = {ccc(y[~half][m], pred_b[m]):.3f}")
 
-        lex = lexicon_score(tr, dim)
+        lex = lexicon_score(tr, dim, negation=(base != "raw"))
         artefacts[dim] = dict(composite=comp, model=model, k=k,
                               mean=float(np.nanmean(lex)), std=float(np.nanstd(lex)))
-    MODEL_PATH.parent.mkdir(exist_ok=True)
-    joblib.dump(artefacts, MODEL_PATH)
-    print(f"saved {MODEL_PATH.relative_to(ROOT)} ({time.time() - t0:.0f}s total)")
+    MODEL_DIR.mkdir(exist_ok=True)
+    joblib.dump(artefacts, model_path(base))
+    print(f"saved {model_path(base).relative_to(ROOT)} ({time.time() - t0:.0f}s total)")
 
 
 # ---------------------------------------------------------------- predict
@@ -211,18 +224,19 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("fit")
     f.add_argument("--sample", type=int, default=400_000, help="train rows used (0 = all)")
-    p = sub.add_parser("predict")
+    for q in (f, p := sub.add_parser("predict")):
+        q.add_argument("--base", choices=["raw", "composite"], default="raw")
     p.add_argument("--x", type=Path, default=ROOT / "data" / "test.parquet")
     p.add_argument("--method", choices=["nrc", "composite", "selftrain"], default="selftrain")
     p.add_argument("--out", type=Path)
     args = ap.parse_args()
 
     if args.cmd == "fit":
-        fit(args.sample)
+        fit(args.sample, args.base)
         return
     t0 = time.time()
     df = pd.read_parquet(args.x) if args.x.suffix == ".parquet" else pd.read_csv(args.x, parse_dates=["date"])
-    pred = predict(df, joblib.load(MODEL_PATH), args.method)
+    pred = predict(df, joblib.load(model_path(args.base)), args.method)
     print(f"{len(pred):,} predictions ({args.method}) in {time.time() - t0:.1f}s")
     print(pred.describe().loc[["mean", "std", "min", "max"]].round(4).to_string())
     if args.out:
