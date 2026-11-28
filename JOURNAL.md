@@ -235,6 +235,29 @@ Prochaine soumission = **diagnostic** (séparer échelle et signal) et **nouveau
 
 ---
 
+### 4.7 Qualité des données et candidat « texte + lissage » — `src/data_quality.py`, `src/task1_submission.py`
+
+**Audit (train, test, Italie)** : aucune valeur manquante ni infinie dans les 214 variables, aucun `id` en double,
+aucun texte commun entre train et test, mêmes années dans le train et le test. Dates manquantes : 3 (train), 3 (test), 226 (Italie).
+`src/data_quality.py` **ne supprime rien** : il écrit `data/quality_{train,test,italia}.parquet` (un indicateur par discours).
+
+| Constat | Chiffre | Conséquence |
+|---|---|---|
+| Le score NRC d'un discours est surtout du bruit quand peu de mots sont reconnus | écart-type de la valence NRC : 0,17–0,22 (1 mot) contre 0,027 (50 mots et plus) | Estimé sans étiquette (Var = τ² + σ²/n) : il faut ≈ 50 mots reconnus (k = 40 à 150 selon le parlement) pour que le signal l'emporte |
+| Discours très courts surtout en France | < 10 mots : 38–43 % (FR) contre 7–10 % (UK, US) | Tâche 2 : filtrer (`analysis_keep`) ou pondérer par `n/(n+k)` ; échantillons FR / anglophones de nature différente (limite à signaler) |
+| Le test FR contient plus de discours très courts que le train | ≤ 2 mots NRC : 20,7 % (test, Assemblée) contre 17,6 % (train) | Un calage appris sur le train n'est pas exactement celui du test |
+| Textes répétés : presque tous des formules | 21 % des lignes ; 96 % de ces répétitions font < 20 mots | Pas de suppression ; vraies répétitions (≥ 20 mots, même jour, même parlement) ≈ 0,05 % → `exact_repeat` |
+| Marqueurs `native_*` inutilisables pour l'Italie | 37 colonnes constantes ou presque toujours nulles | Ne pas les utiliser dans les comparaisons avec l'Italie |
+
+**Candidat « texte + lissage » (`src/task1_submission.py`, résultats dans `src/task1_submission_results.ipynb`)** :
+TF-IDF par hachage + Ridge entraîné à reproduire S1 sur les discours fiables (corrélation hors échantillon 0,86), puis
+`(n·S1 + k·TEXTE)/(n + k)`, calé sur la moyenne et l'écart-type de S1.
+⚠️ **Non soumis, et à ne pas soumettre en l'état** : il est construit à partir de NRC (corrélation 0,68 avec S1) ; vu le score de S1
+(0,06 / 0,01, section 4.6), il hériterait du même défaut de signal. Le code reste utile comme brique (lecture du texte par blocs,
+modèle texte entraîné de zéro, lissage) si on trouve une meilleure cible intermédiaire que NRC.
+
+---
+
 ## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
 
 **But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).
