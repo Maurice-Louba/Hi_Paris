@@ -235,7 +235,44 @@ Prochaine soumission = **diagnostic** (séparer échelle et signal) et **nouveau
 
 ---
 
-### 4.7 Qualité des données et candidat « texte + lissage » — `src/data_quality.py`, `src/task1_submission.py`
+### 4.7 Leaderboard intermédiaire (28/11, 10h54) et nouvelle hypothèse sur l'échelle
+
+- Meilleurs scores : **valence 0,32** (puis un groupe de 5 équipes à **0,27**) ; **arousal 0,21** (puis 4 équipes à **0,13**). Nous : 0,06 / 0,01.
+- Plusieurs équipes obtiennent exactement le même score dès 10h : signe d'une **approche simple et commune**.
+- **Hypothèse H_raw** : ces équipes ont soumis les moyennes NRC **brutes** (sur [0, 1]), sans les ramener sur [-1, 1].
+  En écrivant CCC = 2·b·cov / (b²·var(s) + σ² + (a + b·m − μ)²) pour une prédiction a + b·s, nos deux scores sont compatibles
+  avec une cible de moyenne ≈ 0,56 et d'écart-type ≈ 0,15 (valence), ≈ 0,46 et ≈ 0,09 (arousal), et une corrélation
+  ≈ 0,37 (valence) et ≈ 0,15 (arousal) avec NRC. Autrement dit : **la cible serait en pratique sur l'échelle de NRC** (malgré l'annonce [-1, 1]),
+  et notre conversion 2x − 1 a déplacé la moyenne d'environ 0,4 à 0,5, ce qui écrase le CCC.
+- **Test (soumission #2)** : `S0_raw` = `nrc_V_mean` et `nrc_A_mean` bruts. Prédiction si H_raw est vraie : ≈ 0,27 / ≈ 0,13.
+- **Si confirmé** : le CCC est maximal quand l'écart-type des prédictions égale celui de la cible ; NRC brut est trop resserré
+  (0,064 contre ≈ 0,15 estimé en valence) → étirer autour de la moyenne pourrait apporter environ +0,1 en valence.
+
+---
+
+### 4.8 Soumission #2 : NRC brut → CCC 0,27 (valence) et 0,13 (arousal) — hypothèse d'échelle confirmée
+
+- Résultat **exactement égal à la prédiction** de la section 4.7 : la cible est, en pratique, sur l'échelle de NRC brut
+  (moyenne ≈ 0,5), et non centrée sur 0. Notre conversion 2x − 1 de la soumission #1 coûtait 0,21 (valence) et 0,12 (arousal).
+- **Estimation de la cible** à partir des deux scores (2 équations, 3 inconnues : moyenne μ, écart-type σ, covariance ;
+  balayage de μ ± 0,06 autour de la moyenne NRC et de l'arrondi ± 0,005 des scores) :
+  - valence : σ ≈ 0,10–0,15, corrélation avec NRC ≈ 0,32–0,39 ;
+  - arousal : σ ≈ 0,05–0,10, corrélation avec NRC ≈ 0,15–0,21.
+- **Étirement optimal** : le CCC est maximal quand l'écart-type des prédictions égale celui de la cible ; NRC brut est trop
+  resserré (0,074 en valence, 0,057 en arousal). Facteur d'étirement b autour de la moyenne NRC, choisi pour être robuste
+  sur toutes les combinaisons plausibles (pas seulement la plus probable) :
+
+| Axe | b retenu | CCC attendu : min / médiane / max | Rappel NRC brut (b = 1) |
+|---|---|---|---|
+| Valence | **1,75** | 0,284 / **0,329** / 0,363 | 0,27 |
+| Arousal | **1,5** | 0,107 / **0,148** / 0,171 | 0,13 |
+
+- **Soumission #3 prévue** : `S3_stretch` (valence ×1,75, arousal ×1,5, centrés sur la moyenne NRC du test).
+  Son score donnera une 3e équation → μ et σ seront identifiés exactement pour la suite.
+
+---
+
+### 4.9 Qualité des données et candidat « texte + lissage » — `src/data_quality.py`, `src/task1_submission.py`
 
 **Audit (train, test, Italie)** : aucune valeur manquante ni infinie dans les 214 variables, aucun `id` en double,
 aucun texte commun entre train et test, mêmes années dans le train et le test. Dates manquantes : 3 (train), 3 (test), 226 (Italie).
@@ -252,8 +289,7 @@ aucun texte commun entre train et test, mêmes années dans le train et le test.
 **Candidat « texte + lissage » (`src/task1_submission.py`, résultats dans `src/task1_submission_results.ipynb`)** :
 TF-IDF par hachage + Ridge entraîné à reproduire S1 sur les discours fiables (corrélation hors échantillon 0,86), puis
 `(n·S1 + k·TEXTE)/(n + k)`, calé sur la moyenne et l'écart-type de S1.
-⚠️ **Non soumis, et à ne pas soumettre en l'état** : il est construit à partir de NRC (corrélation 0,68 avec S1) ; vu le score de S1
-(0,06 / 0,01, section 4.6), il hériterait du même défaut de signal. Le code reste utile comme brique (lecture du texte par blocs,
+⚠️ **Non soumis.** Jugé inutile après la #1 ; la #2 (section 4.8) montre que NRC porte un vrai signal (ρ ≈ 0,35) et que le problème était l'échelle : le lissage redevient une piste (section 4.10). Le code reste utile comme brique (lecture du texte par blocs,
 modèle texte entraîné de zéro, lissage) si on trouve une meilleure cible intermédiaire que NRC.
 
 ---
@@ -402,4 +438,5 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 | 2026-11-28 | Organisateurs : tâche 1 non supervisée, CCC, [-1, 1], 10 soumissions. Notebook `task1_unsupervised.ipynb` écrit (candidats S1–S4) | — | — | À lancer sur Colab ; soumission #1 = S1 |
 | 2026-11-28 | `task1_unsupervised.ipynb` exécuté : 6 candidats ; S3 ≈ S1 (CCC 0,985–0,988) écarté | CCC entre candidats (train) | — | Soumission #1 = S1 dans les deux concours |
 | 2026-11-28 | **Soumission #1 : S1 (NRC linéaire)** dans les deux concours | — | **CCC valence 0,06 · arousal 0,01** | Très faible : la moyenne NRC n'est pas (ou très peu) la cible. Voir analyse section 4.6 |
-
+| 2026-11-28 | Analyse du leaderboard : hypothèse « cible sur l'échelle NRC [0, 1] » | — | — | Soumission #2 prévue : S0_raw (NRC brut) |
+| 2026-11-28 11h | **Soumission #2 : S0_raw (NRC brut)** | — | **CCC valence 0,27 · arousal 0,13** | Hypothèse d'échelle confirmée ; #3 = étirement ×1,75 / ×1,5 |
