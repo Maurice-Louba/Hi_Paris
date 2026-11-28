@@ -12,7 +12,13 @@ Outputs (one row per test speech, aligned on the template ids; derived from the 
   submissions/_glove_signals.parquet   glove04, glove04_11 = z(glove_mean_04) (+ 0.38 z(glove_mean_11))
   submissions/_val_new_signals2.parquet glove_model = Ridge(alpha 1) GloVe (50 dims) -> nrc_V_mean, fitted on train (no label)
                                        rhet_vader  = (z(rhet) + z(vaderV)) / sqrt(2)
-Needs submissions/_recettes_full.parquet (src/recipe_library.py) and submissions/vader_test.parquet (src/vader_nrc.py).
+  submissions/_batch_signals.parquet   V_* / A_* candidate signals of submissions #15-#17 (rhetoric, VADER, France,
+                                       GloVe model, negation, French framing, applause/laughter, questions, length,
+                                       provided q10, polar windows, peak-end / VADER A, questions, uppercase,
+                                       intensifiers, high-arousal words, punctuation entropy, reactions, France,
+                                       arousal q10 per sentence, repeated punctuation)
+Needs submissions/_recettes_full.parquet (src/recipe_library.py), submissions/vader_test.parquet (src/vader_nrc.py),
+submissions/_polar_test.parquet (src/polar_windows.py) and submissions/_peakend_test.parquet (src/peak_end.py).
 
     python src/make_signals.py [--check]
 """
@@ -49,7 +55,33 @@ def build() -> dict:
     gtr = pq.read_table(ROOT / "data" / "train.parquet", columns=G + ["nrc_V_mean"]).to_pandas()
     gte = pq.read_table(ROOT / "data" / "test.parquet", columns=G).to_pandas()
     glove_model = Ridge(alpha=1.0).fit(gtr[G].to_numpy(float), gtr["nrc_V_mean"].to_numpy(float)).predict(gte[G].to_numpy(float))
+    bcols = ["question_density", "uppercase_word_fraction", "en_intensifier_density", "ctx_high_arousal_fraction",
+             "native_punctuation_entropy", "native_applause_cue", "native_laughter_cue", "native_interruption_cue",
+             "repeated_punctuation_density", "ctx_negation_scope_valence_mean", "native_positive_frame_density",
+             "native_negative_frame_density", "log_n_words"]
+    bte = pq.read_table(ROOT / "data" / "test.parquet", columns=bcols).to_pandas()
+    btr = pq.read_table(ROOT / "data" / "train.parquet", columns=bcols).to_pandas()
+    zt = lambda c: np.clip((bte[c] - btr[c].mean()) / (btr[c].std() or 1), -4, 4).to_numpy(float)
+    PO = pd.read_parquet(SUB / "_polar_test.parquet"); PE = pd.read_parquet(SUB / "_peakend_test.parquet")
+    if not (PO["id"].equals(ids) and PE["id"].equals(ids)):
+        raise ValueError("id order differs (polar / peak-end)")
+    fr = te["source"].astype(str).isin(["assemblee", "senat"]).to_numpy(float)
+    batch = pd.DataFrame({"id": ids})
+    batch["V_rhet"] = rhet; batch["V_vader"] = VD["vader_V"].to_numpy(float); batch["V_france"] = fr
+    batch["V_glovemodel"] = glove_model; batch["V_negation"] = bte["ctx_negation_scope_valence_mean"].to_numpy(float)
+    batch["V_frames_fr"] = zt("native_positive_frame_density") - zt("native_negative_frame_density")
+    batch["V_applause_laughter"] = zt("native_applause_cue") + zt("native_laughter_cue")
+    batch["V_questions"] = zt("question_density"); batch["V_length"] = bte["log_n_words"].to_numpy(float)
+    batch["V_q10prov"] = te["nrc_V_q10"].to_numpy(float)
+    batch["A_vader"] = VD["vader_A"].to_numpy(float); batch["A_questions"] = zt("question_density")
+    batch["A_uppercase"] = zt("uppercase_word_fraction"); batch["A_intensifiers"] = zt("en_intensifier_density")
+    batch["A_high_arousal_words"] = zt("ctx_high_arousal_fraction"); batch["A_punct_entropy"] = zt("native_punctuation_entropy")
+    batch["A_reactions"] = zt("native_applause_cue") + zt("native_laughter_cue") + zt("native_interruption_cue")
+    batch["A_france"] = fr; batch["A_q10_sentence"] = R["A|v21|q10|sent|skip|hits"].to_numpy(float)
+    batch["A_repeated_punct"] = zt("repeated_punctuation_density")
+    batch["V_polar"] = PO["V_polar_win20"].to_numpy(float); batch["V_peakend"] = PE["V_peakend"].to_numpy(float)
     return {
+        "_batch_signals.parquet": batch,
         "_excl_cand.parquet": pd.DataFrame({"id": ids, "cand": z(te["exclamation_density"].to_numpy(float))
                                             + 0.53 * z(R["A|v21|q10|none|skip|hits"].to_numpy(float))}),
         "_val_new_signals.parquet": pd.DataFrame({"id": ids, "rhet": rhet, "domq10": te["nrc_D_q10"].to_numpy(float),
