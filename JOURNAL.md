@@ -272,6 +272,43 @@ Prochaine soumission = **diagnostic** (séparer échelle et signal) et **nouveau
 
 ---
 
+### 4.9 Évaluation des pistes pour améliorer le classement (sans étiquettes)
+
+**Méthode** : sans cible, on évalue chaque piste (1) par sa **redondance** avec NRC (corrélation de Spearman sur le train :
+une variable corrélée à 0,9 avec NRC n'apporte presque rien) et (2) par un **modèle de bruit** de la mesure NRC.
+
+**Constat majeur : la moyenne NRC d'un discours est surtout du bruit.**
+- Médiane : 23 mots reconnus par discours ; 10 % des discours en ont 3 ou moins ; **22–23 % des discours français ont ≤ 3 mots
+  reconnus** (contre 2–4 % au Royaume-Uni et aux États-Unis).
+- Décomposition de la variance entre discours (variance des mots à l'intérieur d'un discours / nombre de mots) :
+  **77 % de bruit en valence, 70 % en arousal** (fiabilité 0,23 et 0,30).
+- **Lissage bayésien empirique** : score = moyenne + n/(n + k) × (NRC − moyenne), avec n = nombre de mots reconnus et
+  k estimé sur les données (k ≈ 24 en valence, ≈ 17 en arousal). En simulation, la corrélation avec le « vrai » score lexical
+  passe de **0,49 à 0,69 (valence)** et de **0,55 à 0,73 (arousal)**. Le lissage agit surtout sur les discours français.
+- Gain attendu sur le leaderboard (si la cible suit la tendance lexicale réelle du discours) : corrélation ≈ 0,33 → ≈ 0,45
+  en valence, ≈ 0,15 → ≈ 0,20 en arousal. À vérifier : la cible elle-même peut être bruitée sur les discours très courts.
+
+**Autres pistes**
+
+| Piste | Redondance avec NRC | Verdict |
+|---|---|---|
+| Lissage bayésien de NRC | 0,94–0,97 (diffère justement là où NRC est bruité) | **Priorité 1** |
+| Écarts de niveau entre parlements (cible : France plus basse que NRC ne le dit, ou l'inverse ?) | — | Priorité 2 : une soumission suffit à le mesurer |
+| Valence : cadrage positif / négatif, remerciements (`en_*_frame`, `en_thanks`) | 0,18–0,23 | Information nouvelle → à mesurer |
+| Arousal : part de mots très activés (`ctx_high_arousal_fraction`), questions | 0,49 / 0,14 | Information nouvelle → à mesurer |
+| Parts de mots positifs / négatifs, mots extrêmes | 0,87–0,91 | Redondant : écarté |
+| Points d'exclamation, interruptions | ≈ 0 ; dépendent de la transcription (constat 5) | Écarté |
+
+**Mesurer une piste avec le leaderboard** : une fois la moyenne et l'écart-type de la cible connus (après la soumission #3),
+le score d'un candidat donne directement sa corrélation avec la cible. On peut ainsi mesurer 2 ou 3 variables, puis les combiner.
+Limites : chaque mesure coûte une soumission, l'arrondi à 0,01 limite la précision, et ajuster des poids sur le leaderboard
+intermédiaire risque le surapprentissage → au plus 2–3 poids, choisis pour des raisons théoriques, et méthode décrite dans l'article.
+
+**Plan des soumissions** : #3 étirement (en cours) → #4 lissage bayésien + étirement recalé → #5 écarts entre parlements ou mesure
+d'une nouvelle variable → #6–7 mesures → #8 combinaison → #9–10 réserve.
+
+---
+
 ## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
 
 **But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).
