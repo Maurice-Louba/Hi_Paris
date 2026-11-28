@@ -193,6 +193,32 @@ chaque soumission est une expérience contrôlée qui teste une hypothèse sur l
 
 ---
 
+### 4.5 Premiers résultats des candidats (Colab, 28/11) — avant toute soumission
+
+- Test de la fonction CCC : identique = 1 ; décalage de +0,3 = 0,88 ; même ordre mais 2 fois plus resserré = 0,80 ; constante = 0 → la métrique punit autant un mauvais niveau ou une mauvaise dispersion qu'un mauvais classement.
+- Discours sans aucun mot NRC (score neutre 0) : 6 597 dans le train, 1 798 dans le test.
+- ACP : la 1re composante explique 63 % (valence) et 65 % (arousal) de la variance des 6 statistiques NRC.
+- Niveaux (S1, train) : valence moyenne **+0,12** (écart-type 0,13), arousal moyen **−0,08** (écart-type 0,11) ; écart France / pays anglophones ≈ 0,05 en valence, ≈ 0,03 en arousal. Corrélation valence / arousal : 0,14.
+
+**CCC entre candidats (train)** — mesure à quel point deux soumissions apporteraient la même information :
+
+| Comparé à S1 | Valence | Arousal | Décision |
+|---|---|---|---|
+| S3 (ACP) | 0,985 | 0,988 | **Ne pas soumettre** : quasi identique à S1 |
+| S2 (aligné entre langues) | 0,957 | 0,983 | Informatif pour la **valence** ; peu utile pour l'arousal (écart entre langues faible) |
+| S4 ×0,75 | 0,960 | 0,960 | Informatif |
+| S4 ×1,5 | 0,930 | 0,925 | Informatif |
+| S4 ×2 | 0,824 | 0,806 | Très différent : à n'utiliser que si ×1,5 gagne |
+
+**Plateforme** : valence et arousal sont deux concours séparés ; le fichier d'exemple est le même pour les deux (`id` + les deux colonnes). Chaque concours note vraisemblablement sa colonne → **un même fichier peut tester une hypothèse sur la valence et une autre sur l'arousal**.
+
+**Plan de soumission retenu** :
+1. **#1 : S1** dans les deux concours (référence).
+2. **#2 : fichier combiné** — valence de S2 (l'écart entre langues est-il dans la cible ?) + arousal de S4 ×1,5 (la cible est-elle plus dispersée ?).
+3. Suite décidée selon les scores.
+
+---
+
 ## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
 
 **But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).
@@ -335,3 +361,4 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 | 2026-11-28 | Pipeline tâche 1 complété (mode rapide, reprise, scores par parlement) ; notebook tâche 2 (repérage des thèmes) écrit | — | — | En attente de `y_train` ; notebooks à exécuter sur Colab |
 | 2026-11-28 | Corrections C1–C14 (validation groupée, Ridge TF-IDF hors pli, réentraînement final, `predict.py`, régressions v2 tâche 2) | Testé sur données de démonstration | — | Pipeline prêt pour `y_train` ; scores réels à venir |
 | 2026-11-28 | Organisateurs : tâche 1 non supervisée, CCC, [-1, 1], 10 soumissions. Notebook `task1_unsupervised.ipynb` écrit (candidats S1–S4) | — | — | À lancer sur Colab ; soumission #1 = S1 |
+| 2026-11-28 | `task1_unsupervised.ipynb` exécuté : 6 candidats ; S3 ≈ S1 (CCC 0,985–0,988) écarté | CCC entre candidats (train) | — | Soumission #1 = S1 dans les deux concours |
