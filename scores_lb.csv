@@ -1,0 +1,4 @@
+fichier,valence,arousal
+submissions/submission_S1_linear.csv,0.06,0.01
+submissions/submission_S2_nrc_raw.csv,0.27,0.13
+submissions/sub_L_q90V_chunk10A.csv,0.04,-0.01

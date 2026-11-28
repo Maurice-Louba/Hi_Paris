@@ -552,6 +552,70 @@ Deux membres ont travaillé en parallèle sur le lexique (notebook Colab `task1_
 - Fichier : `src/stretch_submission.py --factor-arousal 1.5 --valence-from submissions/submission_L2_valL1_aroSentence.csv`.
 - Budget : 2/20 utilisées → 3/20 après celle-ci.
 
+## 13. Samedi 28/11, 14h — Bilan des soumissions #3 et stratégie « classement = instrument de mesure »
+
+### 13.1 Résultats et corrections
+- **Soumission #3** = `sub_L_q90V_chunk10A.csv` (branche `maurice`, § 11 maurice) : **valence 0,04, arousal −0,01**. Les deux recettes (valence = `nrc_V_q90` ; arousal = morceaux de 10 mots, 90ᵉ percentile, texte d'origine) sont **réfutées**.
+- **C29** — le test « S1 et S2 retombent sur leur score » avec deux scores arrondis ne suffit pas : sur 214 variables, une peut passer par hasard (`nrc_V_q90`). Notre plan § 12.3 (valence L1) était lui aussi réfuté (constat M1 : si la cible était L1, S2 aurait fait 0,67).
+- **Filtre à trois scores** (`src/compat_search.py`) : **aucune** des 214 variables fournies n'est compatible avec S1, S2 et #3 (meilleur écart 0,073 en valence, 0,051 en arousal pour une tolérance de 0,009). La cible n'est aucune variable fournie.
+- **C30 — fourchettes trop étroites en § 4.8.** En laissant μ libre (et non ± 0,06 autour de NRC), S1 et S2 seuls sont compatibles avec : valence μ 0,46–0,77, σ 0,03–0,17, corrélation(NRC, cible) **0,31 à 1,0** ; arousal μ 0,36–0,64, σ 0,01–0,14, corrélation 0,13 à 1,0. Conclusion « c'est le signal, pas l'échelle » non établie : NRC peut être très corrélé à la cible avec une moyenne / un écart-type très différents.
+- **Discord** : des participants publient des fichiers de soumission complets (11h44, 12h41) ; les sauts groupés de 12h04–12h15 et le plateau ≈ 0,70 en arousal viennent probablement de là. Décision : ne pas les télécharger ni s'en servir (plagiat, code non reproductible à l'évaluation de dimanche 16h). Question posée aux organisateurs.
+- Organisateurs : NLTK autorisé ; **10 soumissions supplémentaires** (30 au total).
+
+### 13.2 Stratégie
+Chaque soumission est une mesure : CCC = 2ρ·sp·σ / (sp² + σ² + (mp − μ)²). Les inconnues sont μ, σ (cible) et la corrélation ρ de chaque signal avec la cible ; les corrélations entre nos signaux sont calculables sur le test. Outil : `src/lb_engine.py` (configurations compatibles avec tous nos scores, fourchettes, meilleure combinaison atteignable, sondes les plus informatives) et `src/make_probe.py` (fabrique une sonde : signal recalé sur une moyenne et un écart-type).
+1. **Calibrer μ et σ** (1–2 soumissions) : sonde = NRC recalé sur la moyenne / l'écart-type les plus informatifs (≈ 6 bits en valence, ≈ 5,5 bits en arousal sur un maximum utile). Ensuite chaque score se lit comme une corrélation.
+2. **Bibliothèque de signaux candidats**, calculés en local, choisis pour des raisons théoriques et peu corrélés entre eux : statistiques NRC, recettes par morceaux, VADER (NLTK), longueur, marqueurs rhétoriques, GloVe.
+3. **Mesurer** la corrélation de chaque signal avec la cible (une sonde = un signal en valence + un signal en arousal).
+4. **Combiner** : poids = R⁻¹ρ (corrélations mesurées), en gardant peu de poids (risque de surapprentissage du classement intermédiaire) et une soumission de contrôle pour vérifier que le score prédit est atteint.
+5. **Règlement** : question aux organisateurs sur l'usage du classement pour pondérer quelques signaux ; méthode décrite dans l'article.
+
+## 14. Samedi 28/11, 14h15–15h30 — Lire la cible avec nos 3 scores, sans soumission (Malik + Claude)
+
+> Budget confirmé par les organisateurs : **20 soumissions par concours** (valence, arousal) ; 3 utilisées dans chacun.
+> Outils (tous dans `src/`, aucun ne consomme de soumission ; commandes en § 14.5).
+
+### 14.1 Fourchettes de la cible (`lb_engine.py`)
+CCC = 2ρ·sp·σ / (sp² + σ² + (mp − μ)²). Avec S1, S2 et #3 (et la corrélation entre S2 et #3, calculée sur le test), configurations compatibles (quantiles 5 – 50 – 95 %) :
+
+| | Valence | Arousal |
+|---|---|---|
+| μ (moyenne de la cible) | 0,48 – 0,62 – 0,72 | 0,39 – 0,49 – 0,60 |
+| σ (écart-type) | 0,06 – 0,135 – 0,16 | 0,02 – 0,067 – 0,13 |
+| corr(cible, NRC = S2) | 0,32 – 0,41 – 0,68 | 0,14 – 0,22 – 0,70 |
+| corr(cible, #3) | 0,04 – 0,06 – 0,24 | −0,08 – −0,02 – −0,005 |
+
+(Hypothèse de départ du moteur : toutes les configurations également probables ; affinée en 14.4.)
+
+### 14.2 La cible n'est pas une moyenne NRC par morceaux (`recipe_library.py` + `compat_search.py`)
+168 recettes « moyenne NRC par morceaux » (v1 / v2.1 × texte entier, phrases, morceaux de 1, 5, 10, 20, 50 mots × morceaux vides ignorés ou neutres × 3 pondérations ; français par la table de traduction de la v1), calculées sur 100 000 discours du test. **Aucune compatible.** Forme de l'échec toujours identique : si l'une d'elles était la cible, S2 aurait obtenu 0,55–0,59 (valence) et 0,29–0,39 (arousal), contre 0,27 / 0,13 observés.
+
+### 14.3 Littérature (conseil d'un examinateur)
+Les mesures de référence de l'émotion parlementaire étendent un lexique de départ par plongements de mots : Rheault, Beelen, Cochrane & Hirst (2016, PLOS ONE, Hansard britannique) ; Osnabrügge, Hobolt & Rodon (2021, APSR : ANEW + plongements). Hypothèse testée : cible = combinaison linéaire des `glove_mean_*` fournis. `glove_signal.py` apprend sans étiquette la combinaison GloVe qui reproduit la moyenne NRC (corr. 0,57–0,67 sur le train). Résultat : une seule variante compatible en valence (`glove~nrc_V_median`), aucune en arousal.
+
+### 14.4 Test « à une transformation près » (`shape_test.py`)
+`compat_search` exigeait que la cible soit exactement le candidat ; `shape_test` accepte toute moyenne / échelle (y = a + b·g) : il vérifie si les corrélations du candidat avec nos soumissions (calculées sur le test) reproduisent les 3 scores. 968 candidats testés (214 variables fournies, 168 + 360 recettes avec moyenne / médiane / quantiles par morceau, 12 signaux GloVe).
+- **Valence : 66 compatibles, 15 distincts.** Tous placent **μ entre 0,46 et 0,51** (la plupart 0,465–0,483) et **σ entre 0,03 et 0,06** : S2 (moyenne 0,564) était décalé de ≈ 0,09, ce qui explique une bonne part de son 0,27. 10 hypothèses sur 15 forment une **famille** : NRC v2.1, **médiane ou quantile bas (25 %, 10 %) des mots par morceau** (texte entier, phrase, 5 mots), puis moyenne pondérée des morceaux.
+- **Arousal : 16 compatibles, disparates** (dimensions GloVe isolées, statistiques de dominance…), **aucune recette** de la famille. Si la cible des deux axes vient du même code, c'est un indice contre la famille en valence. Avec 3 scores, beaucoup de candidats passent par hasard (2 paramètres libres).
+- Table de décision (score prédit pour chaque soumission sous chaque hypothèse) : mélange de toutes les hypothèses → 0,79 en moyenne, 0,39 au pire ; meilleure recette seule (`q25 | phrase | ignorés | hits`) → 0,75 / 0,29.
+
+### 14.5 Soumission #4 proposée et prédictions écrites avant soumission
+- **Valence** : mélange standardisé des 10 recettes de la famille, recalé sur μ = 0,474, σ = 0,048. Prédiction : **0,80–0,95 si la famille est la bonne (probabilité ≈ 40 %), sinon 0,30–0,60**.
+- **Arousal** : S2 recalé sur μ = 0,43, σ = 0,05 (valeurs vers lesquelles pointent la plupart des hypothèses). Prédiction : **0,15–0,25**. Mesure lisible de l'échelle.
+- Lecture : valence > 0,75 → recette trouvée, à affiner ; < 0,5 → famille éliminée, le 4ᵉ score resserre fortement le test.
+- Commandes (dans l'ordre) :
+  1. `python src/lb_engine.py --scores scores_lb.csv --plan`
+  2. `python src/glove_signal.py --train data/train.parquet --test data/test.parquet --output glove.parquet`
+  3. `python src/recipe_library.py --input data/test.parquet --v21 <v2.1> --v1 <v1> --fr <French-NRC-VAD-Lexicon.txt> --rows 100000 --output recettes.parquet` puis `--rows 60000 --lexicons v21 --stats med q10 q25 q75 q90 --output recettes2.parquet`
+  4. `python src/shape_test.py --scores scores_lb.csv --input data/test.parquet --candidates recettes.parquet recettes2.parquet glove.parquet --top 20`
+  5. `recipe_library.py … --rows 0 --lexicons v21 --stats med q10 q25 --chunks none sent 5 --output recettes_full.parquet`, puis `make_probe.py` (10 colonnes `recettes_full.parquet#V|v21|…`, `--valence 0.474 0.048`, arousal depuis `submission_S2_nrc_raw.csv` `--arousal 0.43 0.05`).
+- **Jamais commités** : `recettes*.parquet`, `glove.parquet` (un score par discours, calculé sur les données : art. 7 bis et 13).
+
+### 14.6 Corrections
+- **C31** — `recipe_library.py` : les discours sans aucun mot créaient des colonnes en trop (plantage à l'écriture) ; corrigé + contrôle des longueurs. Quantiles par morceau vectorisés (≈ 10 fois plus rapide, vérifié contre `numpy.quantile`).
+- **C32** — `shape_test.py` : la table de décision empilait des candidats calculés sur des échantillons différents ; corrigé (discours communs) ; quasi-doublons (corr > 0,99) regroupés.
+- **C33** — la solution de repli du moteur (valence recalée sur μ = 0,65) aurait été une erreur : le test de forme place μ ≈ 0,47–0,48.
+
 ---
 
 ## Journal des résultats
@@ -574,3 +638,6 @@ Deux membres ont travaillé en parallèle sur le lexique (notebook Colab `task1_
 | 2026-11-28 13h | **Soumission suivante (décision)** : `submission_L2_valL1_aroSentence.csv` (valence = L1 : v2.1, français d'origine ; arousal = phrase par phrase, corr. 0,98 avec le texte entier) | — | à venir | Teste surtout l'hypothèse « cible calculée sur le texte d'origine » |
 | 2026-11-28 13h15 | Validation locale `lexicon_scores.py` : v2.1 + expressions → corr 0,981 (V) / 0,984 (A) avec `nrc_*` (UK/US) ; français avec la v1 traduite : 0,46 / 0,17 (§ 11) | Contrôles agrégés | — | Recette des `nrc_*` retrouvée ; ne suffit pas (= S2) |
 | 2026-11-28 13h25 | **Soumission #3 (décision)** : valence = L1, arousal = NRC ×1,5 (§ 12.3) ; S4 ×3 et arousal phrase par phrase retirés | — | à venir | Un test par axe |
+| 2026-11-28 13h45 | **Soumission #3 : `sub_L_q90V_chunk10A.csv`** (valence `nrc_V_q90`, arousal morceaux de 10 mots q90) | — | **CCC valence 0,04 · arousal −0,01** | Recettes réfutées (§ 13.1) |
+| 2026-11-28 14h | Filtre à trois scores sur les 214 variables (`compat_search.py`) | Aucune compatible | — | Cible ≠ variable fournie ; stratégie de mesure (§ 13.2) |
+| 2026-11-28 15h25 | `shape_test.py` sur 968 candidats | Valence : 66 compatibles, μ ≈ 0,47–0,48, σ ≈ 0,03–0,06 ; famille « quantiles bas NRC par morceau » ; arousal : 16 disparates | — | #4 préparée (§ 14.5), prédictions écrites avant soumission |
