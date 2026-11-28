@@ -19,12 +19,16 @@ jusqu'au 28/11 16h15. Le fil complet est dans `JOURNAL.md` (sections 9 à 14 sur
 ## Tâche 1 (classement) — où on en est
 - Prédire `valence_chunks_weighted_mean` et `arousal_chunks_weighted_mean` (dans [0, 1]) pour 372 812 discours du test.
   **Pas de y_train** (non supervisé). Métrique : CCC de Lin, 2 décimales. Deux concours (valence, arousal),
-  **20 soumissions par concours**, 6 utilisées dans chacun. Classement intermédiaire sur un sous-ensemble ; final sur un autre.
-- **Meilleurs scores de l'équipe : valence 0,48 (submission_9b), arousal 0,42 (submission_6).**
+  **20 soumissions par concours** : **7 utilisées en arousal, 8 en valence** (la #10b n'a été notée qu'en arousal ; #12b et #13 qu'en valence).
+  Classement intermédiaire sur un sous-ensemble ; final sur un autre.
+- **Meilleurs scores de l'équipe : valence 0,48 (submission_9b), arousal 0,62 (submission_10b).**
+- **Seul fichier de scores : `scores_lb_maurice.csv`** (depuis la fusion de `origin/maurice`, 28/11 19h ; `scores_lb.csv` n'est plus suivi,
+  il garde en local les colonnes ordre / heure / branche / recette des 7 premières). Un score vide (axe non noté) est ignoré par
+  `lb_optimize`, `lb_engine`, `shape_test`, `compat_search`, `signal_pool`.
 - Gabarit : `$HOME\Downloads\y_test_sample.csv`. Données converties : `data/train.parquet`, `data/test.parquet`.
 - Tête du classement : 0,83 (valence) / 0,72 (arousal).
 
-### Soumissions notées (`scores_lb.csv` : colonnes ordre, heure, branche, recette ; inventaire : `docs/INVENTAIRE_SOUMISSIONS.md`)
+### Soumissions notées (`scores_lb_maurice.csv` ; inventaire : `docs/INVENTAIRE_SOUMISSIONS.md`)
 | Ordre | Fichier | Valence | Arousal |
 |---|---|---|---|
 | 1 | submission_S1_linear (2·NRC−1) | 0,06 | 0,01 |
@@ -33,15 +37,23 @@ jusqu'au 28/11 16h15. Le fil complet est dans `JOURNAL.md` (sections 9 à 14 sur
 | 4 | submission_4_blendV_emphA (valence : NRC moyenne − 0,3·q90, étirée ; arousal : composite d'emphase) | 0,33 | 0,33 |
 | 5 | submission_6_calibrated (Delmat, `calibrate_from_leaderboard.py` : mêmes signaux recalés ; arousal moins lié à NRC) | 0,43 | **0,42** |
 | 6 | submission_9b_malikV_emphrecalA (Maurice, `build_submissions.py --which 9b` : valence optimum NRC+q90 + 0,3 × recettes de Malik ; arousal = emphase de la #4 recentrée 0,53 / 0,045) | **0,48** | 0,39 |
+| 7 | submission_10b_rhetV_exclA (Maurice, 17h21, `build_submissions.py --which 10b`, **arousal seulement** : mélange optimal NRC/morceaux/emphase + 0,4 × part nouvelle de (densité de « ! » + 0,53 × q10 arousal) ; valence non notée = mélange + 0,3 × rhétorique) | — | **0,62** |
+| 8 | submission_12b_domq10V_optA (Maurice, valence seulement : meilleur mélange + dose × dominance `nrc_D_q10`) | 0,47 | — |
+| 9 | submission_13_gloveV_optA (Maurice, valence seulement : meilleur mélange + 0,4 × GloVe 04 + 0,38 × 11) | 0,44 | — |
 
 Le nom « submission_6 » correspond à la 5ᵉ soumission : nommer la prochaine `submission_07_…` ou plus (pas de collision).
 
-### Ce qu'on sait de la cible (outil `src/lb_engine.py`)
-- Valence : moyenne ≈ 0,488 (0,478–0,500), écart-type ≈ 0,08 (0,06–0,10).
-  Arousal (6 scores) : moyenne ≈ **0,51** (avant : 0,465 ; la #9b, même signal que la #4 recentré plus haut, passe de 0,33 à 0,39),
-  écart-type ≈ 0,072 — **fragile : 3 configurations compatibles seulement**.
+### Ce qu'on sait de la cible (`src/lb_engine.py --fine` : grille 0,0005, test exact ; détail `docs/SUITE.md`)
+- **Mise à jour 28/11 19h30 (`src/lb_optimize.py`, 8 scores V / 7 A, ajustements vérifiés)** : V μ 0,489, σ 0,082, meilleur mélange
+  des 5 ingrédients (NRC, q90, Malik, dominance q10, GloVe) **0,485** ; A μ 0,516, σ 0,076, meilleur mélange des 4 ingrédients
+  (NRC, morceaux10, emphase, « ! ») **0,630**. Dominance et GloVe : part nouvelle sans lien avec la cible.
+- Valence (6 scores) : moyenne ≈ 0,4905 (bornes 0,469–0,512), écart-type ≈ 0,082 (0,045–0,119).
+  Arousal (7 scores) : moyenne ≈ **0,518** (0,5075–0,5305), écart-type ≈ 0,079 (0,060–0,096), 736 points compatibles
+  (la version normale n'en voyait que 2 : fourchettes artificiellement étroites).
   → Toute nouvelle soumission recalée sur ces valeurs donne un score ≈ sa corrélation avec la cible.
-- Corrélations estimées avec la cible : NRC ≈ 0,40 (V) / 0,18 (A) ; submission_6 ≈ 0,45 (V) / 0,53 (A) ; submission_9b ≈ 0,49 (V).
+- Corrélations estimées avec la cible : NRC ≈ 0,40 (V) / 0,19 (A) ; submission_6 ≈ 0,45 (V) / 0,54 (A) ;
+  submission_9b ≈ 0,49 (V) ; submission_10b ≈ 0,62 (A, intervalle 0,61–0,65).
+- Recalage et combinaison des fichiers notés épuisés (V ≈ 0,48, A ≈ 0,61–0,62) ; plus de « ! » en arousal : ≤ +0,01.
 - Les `nrc_*` fournis = NRC VAD v2.1 (expressions comprises), moyenne des mots reconnus, sur traduction anglaise pour le FR.
 - **968 hypothèses éliminées sans soumission** (`src/shape_test.py`) : aucune variable fournie, aucune recette lexicale
   (moyenne / médiane / quantiles NRC par morceaux, GloVe) n'est la cible. Probablement un **modèle** appliqué par morceaux.
@@ -51,16 +63,26 @@ Le nom « submission_6 » correspond à la 5ᵉ soumission : nommer la prochaine
   aucun candidat de `signal_pool.py` ne dépasse #9b (V) ou #6 (A) en estimation centrale (`docs/SIGNAL_POOL.md`).
 
 ### Prochaine étape
-1. Arousal : #6 recentrée sur μ ≈ 0,51, écart-type ≈ 0,075 (`make_probe.py`) → ≈ 0,53 prévu ; teste aussi μ.
-2. Valence : garder #9b, ou sonder une dose de dominance (`nrc_D_q10`) ; composite d'arousal réduit aux exclamations.
-3. Écrire la prédiction avant de soumettre ; ajouter chaque score à `scores_lb.csv` ; relancer `lb_engine.py --plan`.
-4. Code de la #9b (`build_submissions.py`, `solve_target.py`) : sur `maurice` seulement, dépend de fichiers hors Git.
+- **#18 prête, non envoyée : `submissions/submission_18_vaderV_exclA.csv`** (recette et commande exactes : `JOURNAL.md`, ligne 19h30).
+  V = meilleur mélange + 1,0 × part nouvelle de `vader_chunk` ; A = meilleur mélange + 0,8 × part nouvelle de `excl_log`
+  (signaux `src/vader_sat.py` → `submissions/_vader_sat.parquet`, jamais commité). Fichier de **mesure** à doses fortes :
+  prédiction V 0,34 / 0,41 / 0,48 / 0,55 / 0,70 et A 0,49 / 0,55 / 0,62 / 0,68 / 0,80 pour r = 0 / 0,1 / 0,2 / 0,3 / 0,5 ;
+  ne bat 0,48 / 0,62 que si r > 0,2. Le score donne r à ≈ ±0,01, puis dose idéale : √(0,485² + r²) (V), √(0,630² + r²) (A).
+- Autres fichiers de mesure de Maurice, non envoyés : #15a–j, #16a–b, **#17a–d** (dose 0,4 ; parts nouvelles presque
+  indépendantes, sauf 17a polar / 17c VADER en valence : 0,44).
+- Candidats de `docs/SUITE.md` § 5 : C2 (dominance) déjà mesurée par la #12b (0,47 : rien) ; C1 (rhétorique) et C3 (−longueur) restent.
+- Écrire la prédiction avant de soumettre ; ajouter chaque score à `scores_lb_maurice.csv` ; relancer `lb_optimize.py`.
+- Code de Maurice (`build_submissions.py`, `make_signals.py`, `lb_optimize.py`) : fusionné ; ses signaux parquet
+  (`_recettes_full`, `_excl_cand`, `_batch_signals`…) et `../y_test_zero.csv` sont hors Git et absents ici : on prend comme
+  ingrédients les fichiers notés (#3, #9b, #13, #4, #10b), même espace (vérifié). Gabarit : `--template $HOME\Downloads\y_test_sample.csv`.
+- `submission_07_valV9b_aro6recal.csv` : score inconnu (envoyée ou non ? à vérifier).
 
 ### Outils (`src/`)
 `lb_engine.py` (fourchettes de la cible, meilleure combinaison) · `shape_test.py` (une hypothèse peut-elle être la cible
 à une transformation près ?) · `compat_search.py` (égalité exacte) · `recipe_library.py` (recettes lexicales par morceaux) ·
 `glove_signal.py` · `signal_pool.py` · `make_probe.py` (fabrique une soumission recalée, accepte `fichier.parquet#colonne`) ·
-`lexicon_scores.py` · `stretch_submission.py`.
+`lexicon_scores.py` · `stretch_submission.py` · `lb_optimize.py` (Maurice : résolution vérifiée, meilleur mélange, dose d'un
+nouveau signal, fabrique le fichier) · `make_signals.py` · `vader_sat.py` (VADER par phrase / par morceaux de 400 mots, signaux « ! »).
 
 ## Tâche 2 (innovation)
 Question : « L'émotion monte-t-elle dans les parlements, et est-ce le même phénomène en France, au Royaume-Uni,

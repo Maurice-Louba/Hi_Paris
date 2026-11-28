@@ -15,9 +15,11 @@ Le script :
   3. donne la meilleure corrélation atteignable en combinant nos signaux, et les poids correspondants ;
   4. (option --probe) classe des soumissions-sondes par information attendue.
 
-Fichier de scores : CSV « fichier,valence,arousal » (une ligne par soumission notée).
+Fichier de scores : CSV « fichier,valence,arousal[,…] » (une ligne par soumission notée). Un score vide sur un axe
+(soumission notée dans un seul concours) : la ligne est ignorée pour cet axe.
 
-    python src/lb_engine.py --scores scores_lb.csv [--probe]
+    python src/lb_engine.py --scores scores_lb.csv [--probe] [--plan] [--fine]
+    --fine : grille (μ, σ) au pas de 0,0005 et test exact de cohérence des corrélations (au lieu de tirages)
 """
 import argparse
 from pathlib import Path
@@ -57,12 +59,10 @@ def signals_of(P: np.ndarray, tol: float = 0.9999):
     return sig, sign, C[np.ix_(reps, reps)], reps
 
 
-def feasible(P, obs, tol, sig, sign, R, n_draw=64):
-    """Tirages (μ, σ, ρ_signal…) compatibles avec tous les scores."""
+def score_boxes(P, obs, tol, sig, R, MU, SD, sign):
+    """Pour chaque (μ, σ) : intervalle EXACT [lo, hi] de la corrélation de chaque signal avec la cible qui
+    reproduit chacun des scores à ± tol (intersection sur les fichiers d'un même signal)."""
     m, s = P.mean(0), P.std(0)
-    mu = np.arange(0.20, 0.901, 0.0025)
-    sd = np.arange(0.005, 0.351, 0.0025)
-    MU, SD = [a.ravel() for a in np.meshgrid(mu, sd, indexing="ij")]
     k = R.shape[0]
     lo, hi = np.full((len(MU), k), -1.0), np.full((len(MU), k), 1.0)
     for j in range(P.shape[1]):
@@ -72,6 +72,69 @@ def feasible(P, obs, tol, sig, sign, R, n_draw=64):
         g = sig[j]
         lo[:, g] = np.maximum(lo[:, g], np.minimum(a, b))
         hi[:, g] = np.minimum(hi[:, g], np.maximum(a, b))
+    return lo, hi
+
+
+def min_quadratic_in_box(Q, lo, hi, iters=3000):
+    """min ρᵀQρ sur la boîte [lo, hi] (problème convexe, gradient projeté accéléré, vectorisé sur les points)."""
+    L = 2 * np.linalg.eigvalsh(Q)[-1]
+    x = np.clip(np.zeros_like(lo), lo, hi)
+    y, t = x.copy(), 1.0
+    for _ in range(iters):
+        x_new = np.clip(y - (2 * y @ Q) / L, lo, hi)
+        t_new = (1 + np.sqrt(1 + 4 * t * t)) / 2
+        y = x_new + (t - 1) / t_new * (x_new - x)
+        x, t = x_new, t_new
+    return x, np.einsum("ni,ij,nj->n", x, Q, x)
+
+
+def feasible_fine(P, obs, tol, sig, sign, R, step=0.0005, n_draw=16):
+    """Version exacte sur grille fine : (μ, σ) au pas `step` ; pour chaque point, intervalles exacts des
+    corrélations (score_boxes), puis test EXACT de cohérence : il existe ρ dans la boîte avec la matrice
+    [signaux + cible] semi-définie positive ⇔ min_{ρ ∈ boîte} ρᵀR⁻¹ρ ≤ 1 (problème convexe).
+    Renvoie (MU, SD, RHO) échantillonnés comme `feasible` (dont le point de norme minimale de chaque (μ, σ),
+    toujours valide) et le détail par point (mu, sd, lo, hi)."""
+    mu = np.arange(0.20, 0.90 + step / 2, step)
+    sd = np.arange(0.005, 0.35 + step / 2, step)
+    MU, SD = [a.ravel() for a in np.meshgrid(mu, sd, indexing="ij")]
+    lo, hi = score_boxes(P, obs, tol, sig, R, MU, SD, sign)
+    ok = (lo <= hi).all(1)
+    MU, SD, lo, hi = MU[ok], SD[ok], lo[ok], hi[ok]
+    if not len(MU):
+        return None, None
+    Q = np.linalg.inv(R)
+    xmin, qmin = min_quadratic_in_box(Q, lo, hi)
+    ok = qmin <= 1 + 1e-9
+    MU, SD, lo, hi, xmin = MU[ok], SD[ok], lo[ok], hi[ok], xmin[ok]
+    if not len(MU):
+        return None, None
+    k = R.shape[0]
+    rep = np.repeat(np.arange(len(MU)), n_draw)
+    rho = lo[rep] + RNG.random((len(rep), k)) * (hi[rep] - lo[rep])
+    valid = np.einsum("ni,ij,nj->n", rho, Q, rho) <= 1 + 1e-9
+    MUs = np.concatenate([MU, MU[rep][valid]])
+    SDs = np.concatenate([SD, SD[rep][valid]])
+    RHO = np.concatenate([xmin, rho[valid]])
+    return (MUs, SDs, RHO), (MU, SD, lo, hi)
+
+
+def summarise_fine(points, names, step):
+    """Fourchettes par point de grille (chaque (μ, σ) compatible compte une fois)."""
+    MU, SD, lo, hi = points
+    print(f"  [fine] {len(MU):,} points (μ, σ) compatibles sur la grille au pas {step}")
+    print(f"  [fine] μ : {MU.min():.4f} – {MU.max():.4f} (médiane {np.median(MU):.4f}) ; "
+          f"σ : {SD.min():.4f} – {SD.max():.4f} (médiane {np.median(SD):.4f})")
+    for g, nm in enumerate(names):
+        print(f"  [fine] corr(cible, {nm}) compatible avec ses scores : {lo[:, g].min():.3f} – {hi[:, g].max():.3f}")
+
+
+def feasible(P, obs, tol, sig, sign, R, n_draw=64):
+    """Tirages (μ, σ, ρ_signal…) compatibles avec tous les scores."""
+    mu = np.arange(0.20, 0.901, 0.0025)
+    sd = np.arange(0.005, 0.351, 0.0025)
+    MU, SD = [a.ravel() for a in np.meshgrid(mu, sd, indexing="ij")]
+    k = R.shape[0]
+    lo, hi = score_boxes(P, obs, tol, sig, R, MU, SD, sign)
     ok = (lo <= hi).all(1)
     MU, SD, lo, hi = MU[ok], SD[ok], lo[ok], hi[ok]
     if not len(MU):
@@ -151,16 +214,26 @@ def main():
     ap.add_argument("--slack", type=float, default=0.002, help="marge en plus de l'arrondi (0,005)")
     ap.add_argument("--probe", action="store_true")
     ap.add_argument("--plan", action="store_true", help="meilleure soumission espérée (signal seul ou combinaison)")
+    ap.add_argument("--fine", action="store_true",
+                    help="grille (μ, σ) au pas de 0,0005 et test de cohérence exact (au lieu de la grille 0,0025 + tirages)")
     args = ap.parse_args()
     scores, files = load(args.scores)
     for axis, target in TARGETS.items():
-        P = np.column_stack([files[f][target].to_numpy("float64") for f in scores["fichier"]])
-        obs = scores[axis].to_numpy("float64")
+        rows = scores[scores[axis].notna()]                  # un score vide sur cet axe : ligne ignorée
+        skipped = [Path(f).stem for f in scores.loc[scores[axis].isna(), "fichier"]]
+        P = np.column_stack([files[f][target].to_numpy("float64") for f in rows["fichier"]])
+        obs = rows[axis].to_numpy("float64")
         sig, sign, R, reps = signals_of(P)
-        names = [Path(scores["fichier"].iloc[r]).stem for r in reps]
-        print(f"\n[{axis}] fichiers -> signaux : {dict(zip([Path(f).stem for f in scores['fichier']], sig.tolist()))}")
+        names = [Path(rows["fichier"].iloc[r]).stem for r in reps]
+        print(f"\n[{axis}] fichiers -> signaux : {dict(zip([Path(f).stem for f in rows['fichier']], sig.tolist()))}"
+              + (f" ; ignorés (score vide) : {skipped}" if skipped else ""))
         print("  corrélations entre signaux :\n", pd.DataFrame(R, index=names, columns=names).round(3).to_string())
-        res = feasible(P, obs, 0.005 + args.slack, sig, sign, R)
+        if args.fine:
+            res, points = feasible_fine(P, obs, 0.005 + args.slack, sig, sign, R)
+            if res is not None:
+                summarise_fine(points, names, 0.0005)
+        else:
+            res = feasible(P, obs, 0.005 + args.slack, sig, sign, R)
         if res is None or not len(res[0]):
             print("  AUCUNE configuration compatible : vérifier les scores / fichiers.")
             continue

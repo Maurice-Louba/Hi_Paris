@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lb_engine import TARGETS, feasible, load, signals_of  # noqa: E402
+from lb_engine import TARGETS, feasible, feasible_fine, load, signals_of  # noqa: E402
 
 FRENCH = {"assemblee", "senat"}
 SENT = re.compile(r"(?<=[.!?;:…])\s+")
@@ -135,6 +135,7 @@ def main():
     ap.add_argument("--rows", type=int, default=0, help="0 = tout le test (nécessaire pour soumettre)")
     ap.add_argument("--no-vader", action="store_true")
     ap.add_argument("--top", type=int, default=30)
+    ap.add_argument("--fine", action="store_true", help="corrélations de référence tirées de lb_engine --fine")
     args = ap.parse_args()
 
     frame = pd.read_parquet(args.input)
@@ -160,11 +161,13 @@ def main():
     Z = out.drop(columns=["id"]).to_numpy("float64")
     names = list(out.columns[1:])
     pd.set_option("display.width", 220)
+    all_scores = scores
     for axis, target in TARGETS.items():
+        scores = all_scores[all_scores[axis].notna()].reset_index(drop=True)   # score vide sur cet axe : ignoré
         P = np.column_stack([files[f][target].to_numpy("float64") for f in scores["fichier"]])
         obs = scores[axis].to_numpy("float64")
         sg, sign, R, reps = signals_of(P)
-        res = feasible(P, obs, 0.007, sg, sign, R)
+        res = feasible_fine(P, obs, 0.007, sg, sign, R)[0] if args.fine else feasible(P, obs, 0.007, sg, sign, R)
         rho_med = np.median(res[2], 0)
         print(f"\n=== {axis.upper()} : corrélations estimées de nos signaux avec la cible : "
               f"{dict(zip([Path(scores['fichier'].iloc[r]).stem for r in reps], np.round(rho_med, 3)))}")

@@ -63,7 +63,12 @@ def main():
         subs.append((Path(row["fichier"]).name, sub.loc[ids].reset_index(), row))
 
     tol = 0.005 + args.slack
+    all_subs = subs
     for axis, target in TARGETS.items():
+        subs = [s for s in all_subs if pd.notna(s[2][axis])]          # score vide sur cet axe : ignoré
+        skipped = [s[0] for s in all_subs if pd.isna(s[2][axis])]
+        if skipped:
+            print(f"\n[{axis}] ignorés (score vide) : {skipped}")
         cols = [c for c in num.columns if not (args.candidates and c[:2] in ("V|", "A|")) or c[0] == axis[0].upper()]
         names = cols
         Z = num[cols].to_numpy()

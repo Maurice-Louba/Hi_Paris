@@ -62,7 +62,12 @@ def main():
         num.index = t["id"].astype(str).to_numpy()
         frames.append(num)
     tol = 0.005 + args.slack
+    all_scores = scores
     for axis, target in TARGETS.items():
+        scores = all_scores[all_scores[axis].notna()].reset_index(drop=True)   # score vide sur cet axe : ignoré
+        skipped = all_scores.loc[all_scores[axis].isna(), "fichier"].tolist()
+        if skipped:
+            print(f"\n[{axis}] ignorés (score vide) : {[Path(f).stem for f in skipped]}")
         P_all = np.column_stack([files[f][target].to_numpy("float64") for f in scores["fichier"]])
         obs = scores[axis].to_numpy("float64")
         sig, sign, R, reps = signals_of(P_all)
