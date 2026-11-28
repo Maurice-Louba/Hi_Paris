@@ -79,7 +79,7 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 
 ### Constat 3 — Les niveaux bruts ne sont pas comparables d'une langue à l'autre
 - Valence et arousal NRC sont plus bas pour les parlements français que pour les anglophones (arousal ≈ 0,454 contre ≈ 0,468).
-- **Interprétation prudente** : le lexique NRC est d'origine anglaise ; sa version française est une traduction, avec une couverture et un étalonnage différents. L'écart peut donc venir de l'outil de mesure plutôt que des orateurs.
+- **Interprétation prudente** : d'après le dictionnaire des variables, les scores NRC sont calculés sur une **version anglaise** des discours (« English text + NRC VAD ») : les discours français ont donc été traduits avant d'être notés. L'écart peut venir de la traduction (choix de mots plus neutres, couverture différente du lexique) plutôt que des orateurs.
 - **Conséquence** : pour comparer les parlements (piste 2), comparer des **évolutions relatives** ou des valeurs **standardisées par parlement**, pas des niveaux bruts.
 
 ### Constat 4 — Rupture au Sénat vers 2002
@@ -150,6 +150,45 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 | `max_bin = 127`, journal de l'entraînement toutes les 200 itérations | Entraînement plus rapide ; on voit que le calcul avance. |
 
 - **Exécution Colab du 28/11** : toutes les étapes de contrôle passent (train 869 896 × 218, test 372 812 × 218, 217 variables, ids du test alignés sur le gabarit). L'entraînement s'arrête proprement faute de `y_train`, sans produire de faux résultat.
+
+---
+
+### 4.4 Revirement : la tâche 1 est non supervisée — `src/task1_unsupervised.ipynb`
+
+**Confirmé par les organisateurs (28/11)** : il n'y a **pas de `y_train`**. La tâche 1 est un problème **non supervisé** ;
+la métrique est le **CCC de Lin** ; les cibles sont sur l'échelle **[-1, 1]** ; **10 soumissions maximum** pour tout le hackathon.
+
+**La métrique.** CCC = 2·cov(x, y) / (σx² + σy² + (μx − μy)²). Elle vaut 1 pour un accord parfait et 0 pour une prédiction constante.
+Contrairement à la corrélation, elle pénalise aussi **un décalage de moyenne** et **une mauvaise dispersion** :
+il faut deviner l'ordre des discours, mais aussi le niveau et l'étalement de la cible.
+
+**Conséquence.** Le pipeline supervisé (section 4.3) ne peut plus servir au leaderboard. Il reste dans le dépôt comme trace de la démarche.
+
+**Méthode retenue : des scores construits, chacun testant une hypothèse sur la cible.**
+Base : les moyennes NRC fournies (`nrc_V_mean`, `nrc_A_mean`), sur [0, 1] avec 0,5 = neutre (et 0,5 quand aucun mot n'est reconnu),
+ramenées sur [-1, 1] par `2x − 1`. Le nom des cibles (`*_chunks_weighted_mean` : moyenne pondérée de scores calculés par morceaux de texte)
+suggère une mesure de même nature.
+
+| Candidat | Construction | Hypothèse testée |
+|---|---|---|
+| **S1 — linéaire** | `2 × nrc_mean − 1` | La cible est une moyenne de scores lexicaux du même type. |
+| **S2 — aligné entre langues** | S1, en ramenant la moyenne des parlements français sur celle des parlements anglophones (décalage appris sur le train) | L'écart France / pays anglophones vient de la traduction et n'existe pas dans la cible. |
+| **S3 — facteur commun** | 1re composante d'une ACP sur 6 statistiques NRC par axe (moyenne, médiane, quantiles 10 et 90, parts de mots < 0,4 et > 0,6), recalée sur la moyenne et l'écart-type de S1 | Combiner plusieurs statistiques réduit le bruit d'une simple moyenne. |
+| **S4 — dispersion ×0,75 / ×1,5 / ×2** | S1 étiré ou resserré autour de sa moyenne | La cible est plus (ou moins) étalée que la moyenne NRC. |
+
+- Toutes les statistiques (décalages, standardisation, ACP) sont **apprises sur le train** puis appliquées au test.
+- Les discours sans aucun mot reconnu reçoivent 0 (neutre).
+- Les candidats sont d'abord **comparés entre eux sur le train** (CCC entre candidats) : deux candidats presque identiques ne valent pas deux soumissions.
+
+**Plan des 10 soumissions** (chaque soumission répond à une seule question ; décision d'équipe avant chacune) :
+#1 S1 (référence) → #2 S2 (écart entre langues ?) → #3 dispersion ×1,5 → #4 ×2 ou ×0,75 selon #3 → #5 S3 ou nouveau candidat →
+#6–8 améliorations dimanche matin → **#9–10 en réserve** pour la version finale.
+
+**Ce qu'on ne fait pas sans accord des organisateurs** : télécharger le lexique NRC VAD complet pour recalculer des scores par morceau de texte.
+L'article 7 bis interdit de reconstituer les cibles du test ; recalculer exactement leur formule pourrait être interprété ainsi. Question posée aux organisateurs.
+
+**Intérêt pour l'article** : valider une mesure d'émotion **sans vérité terrain** est en soi une question scientifique ;
+chaque soumission est une expérience contrôlée qui teste une hypothèse sur la construction de la cible.
 
 ---
 
@@ -238,11 +277,12 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 
 ## 7. Prochaines étapes
 
-- [ ] Récupérer `y_train` et la métrique officielle (HFactory) → premier score réel en mode rapide, puis première soumission.
+- [x] ~~Récupérer `y_train`~~ → pas de `y_train` : tâche non supervisée, métrique CCC, échelle [-1, 1], 10 soumissions (section 4.4).
+- [ ] Lancer `task1_unsupervised.ipynb` sur Colab, puis soumission #1 (S1) et #2 (S2).
+- [ ] Demander aux organisateurs si l'usage du lexique NRC VAD complet est autorisé.
 - [ ] Lancer `task2_themes.ipynb` sur Colab ; mesurer la précision du repérage sur `theme_examples.csv`.
-- [ ] Refaire les analyses de la tâche 2 avec les vraies cibles une fois `y_train` disponible.
-- [ ] Activer les features texte (TF-IDF + SVD) et mesurer le gain par rapport au modèle sans texte.
-- [ ] Explicabilité SHAP, globale et par parlement (piste 3).
+- [ ] Tâche 2 : utiliser le meilleur score de la tâche 1 (selon le leaderboard) comme mesure d'émotion à la place du proxy brut.
+- [ ] Piste 3 (explicabilité) : à repenser sans modèle supervisé (ex. quelles statistiques NRC portent le score ; robustesse du classement des thèmes selon le candidat).
 - [x] Choisir la question d'innovation : piste 2 + piste 1 (+ piste 3) — voir section 5 et `ARTICLE_PLAN.md`.
 
 ---
@@ -253,3 +293,4 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 |---|---|---|---|---|
 | 2026-11-28 | Pipeline Colab tâche 1 : chargement des Parquet et contrôles | Train : 869 896 × 218; test : 372 812 × 218; 217 variables chargées; IDs test alignés sur le gabarit | — | Cibles du gabarit : `valence_chunks_weighted_mean`, `arousal_chunks_weighted_mean`. `y_train.csv` absent : entraînement, CV, métriques et soumission non exécutés. TF-IDF/SVD désactivé. |
 | 2026-11-28 | Pipeline tâche 1 complété (mode rapide, reprise, scores par parlement) ; notebook tâche 2 (repérage des thèmes) écrit | — | — | En attente de `y_train` ; notebooks à exécuter sur Colab |
+| 2026-11-28 | Organisateurs : tâche 1 non supervisée, CCC, [-1, 1], 10 soumissions. Notebook `task1_unsupervised.ipynb` écrit (candidats S1–S4) | — | — | À lancer sur Colab ; soumission #1 = S1 |
