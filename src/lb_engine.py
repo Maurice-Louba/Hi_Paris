@@ -27,6 +27,7 @@ import pandas as pd
 
 TARGETS = {"valence": "valence_chunks_weighted_mean", "arousal": "arousal_chunks_weighted_mean"}
 RNG = np.random.default_rng(0)
+RIDGE = 0.1        # régularisation des poids de combinaison (évite des poids absurdes quand deux signaux se ressemblent)
 
 
 def load(scores_path: Path):
@@ -91,10 +92,10 @@ def summarise(name, MU, SD, RHO, R, reps_names):
     print(f"\n=== {name.upper()} : {len(MU):,} configurations compatibles (quantiles 5 % – 50 % – 95 %)")
     print(f"  moyenne de la cible μ : {q(MU)}")
     print(f"  écart-type σ          : {q(SD)}")
-    Rinv = np.linalg.pinv(R)
+    Rinv = np.linalg.inv(R + RIDGE * np.eye(len(R)))      # régularisé : signaux très corrélés entre eux
     for g, nm in enumerate(reps_names):
         print(f"  corr(cible, {nm}) : {q(RHO[:, g])}")
-    best = np.sqrt(np.einsum("ni,ij,nj->n", RHO, Rinv, RHO).clip(0, 1))
+    best = np.sqrt(np.einsum("ni,ij,nj->n", RHO, np.linalg.pinv(R), RHO).clip(0, 1))
     print(f"  meilleure corrélation atteignable en combinant ces signaux : {q(best)}")
     w = (Rinv @ np.median(RHO, 0))
     print("  poids (signaux standardisés) de la combinaison médiane :",
@@ -124,12 +125,12 @@ def plan(MU, SD, RHO, R, names, top=6):
     le CCC espéré sur toutes les configurations compatibles, avec fourchette et information attendue."""
     sub = RNG.choice(len(MU), size=min(20000, len(MU)), replace=False)
     MU, SD, RHO = MU[sub], SD[sub], RHO[sub]
-    Rinv = np.linalg.pinv(R)
+    Rinv = np.linalg.inv(R + RIDGE * np.eye(len(R)))
     cands = {nm: np.eye(len(names))[g] for g, nm in enumerate(names)}
     cands["combinaison"] = Rinv @ np.median(RHO, 0)
     print("  candidats (CCC espéré au meilleur recalage ; 5 % – 95 % ; bits d'information) :")
     for cname, w in cands.items():
-        rc = RHO @ w / np.sqrt(w @ R @ w)
+        rc = np.clip(RHO @ w / np.sqrt(w @ R @ w), -1, 1)
         best = None
         for pm in np.arange(0.30, 0.801, 0.01):
             for ps in np.arange(0.02, 0.201, 0.005):
