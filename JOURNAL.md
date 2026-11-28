@@ -193,6 +193,20 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 
 ---
 
+### Décision d'équipe (28/11) : choix de la piste
+- **Retenu** : la **piste 2 (comparer les parlements)** comme fil conducteur, avec la **piste 1 (thèmes dont l'émotion monte)** comme résultat principal et la **piste 3 (explicabilité)** en appui dès que `y_train` est disponible.
+- **Question de l'article** : « L'émotion monte-t-elle dans les parlements, et est-ce le même phénomène en France, au Royaume-Uni, aux États-Unis et en Italie ? »
+- **Pourquoi** :
+  - le travail déjà fait (exploration, constats 3 à 5, `task2_themes.ipynb`) couvre directement les pistes 1 et 2 ;
+  - on vise à la fois le prix international (comparaisons entre parlements) et le prix de la démarche scientifique (méthode et biais documentés) ;
+  - les limites de mesure (langue, transcription) sont déjà identifiées, et c'est ce que le jury évalue dans la section biais.
+- **Écartées** :
+  - piste 4 (théâtralité) : réactions de la salle notées de façon très inégale selon les parlements, et événements rares ;
+  - piste 5 (IA générative) : aucune donnée de textes générés pour entraîner ou valider un détecteur en 36 h.
+- Plan de l'article, du livre blanc et du pitch : `ARTICLE_PLAN.md`.
+
+---
+
 ## 7. Prochaines étapes
 
 - [ ] Récupérer `y_train` et la métrique officielle (HFactory) → premier score réel en mode rapide, puis première soumission.
@@ -200,7 +214,7 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 - [ ] Refaire les analyses de la tâche 2 avec les vraies cibles une fois `y_train` disponible.
 - [ ] Activer les features texte (TF-IDF + SVD) et mesurer le gain par rapport au modèle sans texte.
 - [ ] Explicabilité SHAP, globale et par parlement (piste 3).
-- [ ] Choisir et figer la question d'innovation (recommandation : piste 2, comparer les parlements, + piste 3).
+- [x] Choisir la question d'innovation : piste 2 + piste 1 (+ piste 3) — voir section 5 et `ARTICLE_PLAN.md`.
 
 ---
 
