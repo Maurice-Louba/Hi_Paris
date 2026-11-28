@@ -10,6 +10,8 @@ Outputs (one row per test speech, aligned on the template ids; derived from the 
                                        fr       = 1 for Assemblée / Sénat
                                        q10prov  = provided nrc_V_q10 (organisers' English translation)
   submissions/_glove_signals.parquet   glove04, glove04_11 = z(glove_mean_04) (+ 0.38 z(glove_mean_11))
+  submissions/_val_new_signals2.parquet glove_model = Ridge(alpha 1) GloVe (50 dims) -> nrc_V_mean, fitted on train (no label)
+                                       rhet_vader  = (z(rhet) + z(vaderV)) / sqrt(2)
 Needs submissions/_recettes_full.parquet (src/recipe_library.py) and submissions/vader_test.parquet (src/vader_nrc.py).
 
     python src/make_signals.py [--check]
@@ -20,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
+from sklearn.linear_model import Ridge
 
 ROOT = Path(__file__).resolve().parents[1]
 SUB = ROOT / "submissions"
@@ -42,6 +45,10 @@ def build() -> dict:
         raise ValueError("id order differs between inputs")
     rhet = np.mean([s * np.clip((te[c] - tr[c].mean()) / (tr[c].std() or 1), -4, 4).to_numpy() for c, s in RHETORIC], axis=0)
     g4, g11 = z(te["glove_mean_04"].to_numpy(float)), z(te["glove_mean_11"].to_numpy(float))
+    G = [f"glove_mean_{i:02d}" for i in range(50)]
+    gtr = pq.read_table(ROOT / "data" / "train.parquet", columns=G + ["nrc_V_mean"]).to_pandas()
+    gte = pq.read_table(ROOT / "data" / "test.parquet", columns=G).to_pandas()
+    glove_model = Ridge(alpha=1.0).fit(gtr[G].to_numpy(float), gtr["nrc_V_mean"].to_numpy(float)).predict(gte[G].to_numpy(float))
     return {
         "_excl_cand.parquet": pd.DataFrame({"id": ids, "cand": z(te["exclamation_density"].to_numpy(float))
                                             + 0.53 * z(R["A|v21|q10|none|skip|hits"].to_numpy(float))}),
@@ -50,6 +57,8 @@ def build() -> dict:
                                                   "fr": te["source"].astype(str).isin(["assemblee", "senat"]).to_numpy(float),
                                                   "q10prov": te["nrc_V_q10"].to_numpy(float)}),
         "_glove_signals.parquet": pd.DataFrame({"id": ids, "glove04": g4, "glove04_11": g4 + 0.38 * g11}),
+        "_val_new_signals2.parquet": pd.DataFrame({"id": ids, "glove_model": glove_model,
+                                                   "rhet_vader": (z(rhet) + z(VD["vader_V"].to_numpy(float))) / np.sqrt(2)}),
     }
 
 
