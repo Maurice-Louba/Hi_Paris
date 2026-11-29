@@ -33,7 +33,8 @@ PROBES = ["submission_50_distantV_distantA", "submission_51_negV_questA", "submi
           "submission_41_probe_short", "submission_42_probe_time", "submission_43_betV_w2v_vaderEN",
           "submission_35_probe_fr_vs_en", "submission_36_probe_ass_vs_sen", "submission_37_probe_uk_vs_us",
           "submission_45_diag_assemblee_const", "submission_46_diag_uk_const", "submission_48_iter1",
-          "submission_56_iterDistant"]
+          "submission_56_iterDistant", "submission_57_poolV",
+          "submission_49c_iter2wide"]
 
 
 def main():
