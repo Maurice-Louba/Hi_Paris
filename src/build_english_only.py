@@ -9,7 +9,7 @@ on English-speaking speeches (Assemblée / Sénat untouched), so the score measu
 are blind, without adding noise to the French half.
 
 For each axis:
-  b = z(base)                                       base = submission_26_optimal_after25.csv
+  b = z(base)                                       base = submission_32_groupopt.csv (group-optimal mix)
   x = z(candidate) - b * <z(candidate), b>           new part of the candidate (candidate = base + dose x signal)
   x_E = x on English-speaking rows, demeaned within that group; 0 on French rows (no change of group level)
   u = x_E orthogonalised against b within the English rows (so u stays 0 on French rows), standardised
@@ -55,7 +55,7 @@ def french_mask(ids, french_from):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--base", type=Path, default=ROOT / "submissions" / "submission_26_optimal_after25.csv")
+    ap.add_argument("--base", type=Path, default=ROOT / "submissions" / "submission_32_groupopt.csv")
     ap.add_argument("--candidate", type=Path, required=True)
     ap.add_argument("--output", type=Path, required=True)
     ap.add_argument("--dose", type=float, default=0.4)
