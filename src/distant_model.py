@@ -8,9 +8,13 @@ Pseudo-labels (per language, speeches with >= 30 words, extreme 15 % on each sid
   valence = z(NRC valence mean) + z(VADER compound of NLTK)   (French: words mapped to English with the NRC v1 table)
   arousal = z(NRC arousal mean) + z(log(1 + number of "!"))
 Model: hashed TF-IDF of word 1-2 grams of the ORIGINAL text + logistic regression (SGD, log loss).
-Output: decision function on the test set (higher = more positive / more aroused), aligned on the template ids.
+Output: decision function on the test set (higher = more positive / more aroused), aligned on the template ids,
+for the WHOLE text (ds_valence, ds_arousal) and for CHUNKS of 400 words averaged with weights = chunk length
+(ds_valence_chunk400, ds_arousal_chunk400), as the target name `*_chunks_weighted_mean` suggests.
+The fitted models are saved (models/distant/, never committed: derived from the data).
 
     python src/distant_model.py --output submissions/_distant_test.parquet [--per-source 100000]
+    python src/distant_model.py --predict-only --output ... [--nrows 10000]     # reuse the saved models
 """
 import argparse
 import re
@@ -18,6 +22,7 @@ import sys
 import time
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
@@ -29,6 +34,8 @@ ROOT = Path(__file__).resolve().parents[1]
 LEX = ROOT / "data" / "lexicons"
 FRENCH = {"assemblee", "senat"}
 SEED = 42
+CHUNK = 400
+MODEL_DIR = ROOT / "models" / "distant"
 WORD = re.compile(r"[a-zàâäçéèêëîïôöùûüÿœæ]+", re.UNICODE)
 VEC = HashingVectorizer(n_features=2 ** 20, ngram_range=(1, 2), alternate_sign=False, norm=None,
                         lowercase=True, strip_accents="unicode", dtype=np.float32)
@@ -70,13 +77,61 @@ def zscore_by(x, groups):
     return ((s - s.groupby(groups).transform("mean")) / s.groupby(groups).transform("std")).to_numpy()
 
 
+def chunks(text: str, size: int = CHUNK):
+    words = text.split()
+    if len(words) <= size:
+        return [text], [max(len(words), 1)]
+    parts = [words[i:i + size] for i in range(0, len(words), size)]
+    return [" ".join(p) for p in parts], [len(p) for p in parts]
+
+
+def predict(tfidf, models, output: Path, nrows: int = 0):
+    t0 = time.time()
+    whole = {a: [] for a in models}
+    chunked = {a: [] for a in models}
+    n = 0
+    for b in pq.ParquetFile(ROOT / "data" / "test.parquet").iter_batches(batch_size=50_000, columns=["clean_text"]):
+        texts = b.column(0).to_pandas().fillna("").tolist()
+        if nrows:
+            texts = texts[:max(0, nrows - n)]
+        if not texts:
+            break
+        n += len(texts)
+        Xt = tfidf.transform(VEC.transform(texts)).astype(np.float32)
+        pieces, weights, owner = [], [], []
+        for i, t in enumerate(texts):
+            ps, ws = chunks(t)
+            pieces += ps; weights += ws; owner += [i] * len(ps)
+        Xc = tfidf.transform(VEC.transform(pieces)).astype(np.float32)
+        owner, weights = np.array(owner), np.array(weights, float)
+        for a, m in models.items():
+            whole[a].append(m.decision_function(Xt))
+            dc = m.decision_function(Xc)
+            chunked[a].append(np.bincount(owner, weights=dc * weights, minlength=len(texts)) /
+                              np.bincount(owner, weights=weights, minlength=len(texts)))
+        if nrows and n >= nrows:
+            break
+    ids = pq.read_table(ROOT / "data" / "test.parquet", columns=["id"]).column(0).to_pandas().astype(str)[:n]
+    res = pd.DataFrame({"id": ids.to_numpy(),
+                        "ds_valence": np.concatenate(whole["valence"]), "ds_arousal": np.concatenate(whole["arousal"]),
+                        "ds_valence_chunk400": np.concatenate(chunked["valence"]),
+                        "ds_arousal_chunk400": np.concatenate(chunked["arousal"])})
+    res.to_parquet(output, index=False)
+    print(f"{len(res):,} test speeches -> {output} ({time.time() - t0:.0f}s)")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--output", type=Path, required=True)
     ap.add_argument("--per-source", type=int, default=100_000)
     ap.add_argument("--share", type=float, default=0.15)
+    ap.add_argument("--predict-only", action="store_true")
+    ap.add_argument("--nrows", type=int, default=0)
     args = ap.parse_args()
     t0 = time.time()
+    if args.predict_only:
+        saved = joblib.load(MODEL_DIR / "distant.joblib")
+        return predict(saved["tfidf"], saved["models"], args.output, args.nrows)
     from nltk.sentiment.vader import SentimentIntensityAnalyzer
     sia, fmap = SentimentIntensityAnalyzer(), fr_to_en()
     cols = ["source", "log_n_words", "nrc_V_mean", "nrc_A_mean", "exclamation_density", "log_n_tokens"]
@@ -111,15 +166,10 @@ def main():
         models[axis] = m
         print(f"{axis}: trained on {len(idx):,} pseudo-labelled speeches ({time.time() - t0:.0f}s)", flush=True)
     del X
-    out = {a: [] for a in models}
-    for b in pq.ParquetFile(ROOT / "data" / "test.parquet").iter_batches(batch_size=50_000, columns=["clean_text"]):
-        Xt = tfidf.transform(VEC.transform(b.column(0).to_pandas().fillna("").tolist())).astype(np.float32)
-        for a, m in models.items():
-            out[a].append(m.decision_function(Xt))
-    ids = pq.read_table(ROOT / "data" / "test.parquet", columns=["id"]).column(0).to_pandas().astype(str)
-    res = pd.DataFrame({"id": ids, "ds_valence": np.concatenate(out["valence"]), "ds_arousal": np.concatenate(out["arousal"])})
-    res.to_parquet(args.output, index=False)
-    print(f"{len(res):,} test speeches -> {args.output} ({(time.time() - t0) / 60:.1f} min)")
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    joblib.dump({"tfidf": tfidf, "models": models}, MODEL_DIR / "distant.joblib", compress=3)
+    print(f"models saved ({time.time() - t0:.0f}s)", flush=True)
+    predict(tfidf, models, args.output)
 
 
 if __name__ == "__main__":
