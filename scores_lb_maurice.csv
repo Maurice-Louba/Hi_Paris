@@ -16,9 +16,11 @@ submissions/submission_32_groupopt.csv,,0.73
 submissions/submission_33_pragmatic_EN.csv,0.50,
 submissions/submission_38b_reliabilityV_half.csv,0.54,
 submissions/submission_40_bestV_after38b.csv,0.56,
-submissions/submission_35_probe_fr_vs_en.csv,0.53,
+submissions/submission_35_probe_fr_vs_en.csv,0.53,0.65
 submissions/submission_48_iter1.csv,0.58,
 submissions/submission_56_iterDistant.csv,0.58,
 submissions/submission_49c_iter2wide.csv,0.58,
 submissions/submission_57_final_valence.csv,0.61,
-submissions/submission_58_vextremeA.csv,,0.72
+submissions/submission_58b_vextremeA_dose025.csv,,0.72
+submissions/submission_45_diag_assemblee_const.csv,,0.51
+submissions/submission_60_splitV_w2v_vs_vader.csv,0.59,
