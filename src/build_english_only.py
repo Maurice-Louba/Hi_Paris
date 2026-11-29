@@ -72,6 +72,10 @@ def main():
         b = z(base[col].to_numpy(float))
         c = z(cand[col].to_numpy(float))
         x = c - b * np.mean(c * b)
+        if np.abs(x).max() < 1e-9:                   # candidate = base on this axis: keep the base untouched
+            out[col] = base[col]                     # (normalising ~1e-16 rounding noise would add pure noise)
+            print(f"{col}: no new part in the candidate -> base kept unchanged")
+            continue
         xe = np.zeros_like(x)
         xe[en] = x[en] - x[en].mean()
         be = np.zeros_like(b)                        # base restricted to English rows, demeaned there
