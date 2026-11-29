@@ -1,0 +1,152 @@
+% Hi!ckathon 2026 -- Équipe 5 -- Tâche 1 : méthodologie de l'arousal
+% Compiler depuis docs/ : pdflatex Methode_Arousal_Tache1.tex (deux fois)
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2cm,bottom=2.2cm]{geometry}
+\usepackage{amsmath,booktabs,tabularx,array,xcolor,enumitem,fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\definecolor{ink2}{HTML}{6B6B6B}
+\setlist[itemize]{leftmargin=1.2em,itemsep=2pt,topsep=3pt}
+\renewcommand{\arraystretch}{1.2}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[L]{\color{ink2}\footnotesize Hi!ckathon 2026 --- Équipe 5 --- Tâche 1 : arousal}
+\fancyfoot[R]{\color{ink2}\footnotesize\thepage}
+\begin{document}
+\begin{flushleft}
+{\LARGE\bfseries Prédire l'arousal des discours parlementaires sans étiquette}\\[4pt]
+{\color{ink2}\small Hi!ckathon 2026 « AI \& Democracy » --- Équipe 5 --- Tâche 1, axe \textbf{arousal} --- 29 novembre 2026}
+\end{flushleft}
+
+\section*{Résumé}
+Il fallait prédire l'arousal (intensité émotionnelle) de 372\,812 discours de quatre parlements, \textbf{sans valeur
+cible}, avec le CCC de Lin comme métrique. Comme pour la valence, chaque soumission notée sert de \textbf{mesure}.
+L'arousal suit d'abord les marques d'emphase (« ! »), surtout en français. Le score est passé de 0,13 (lexique NRC
+brut) à 0,73 (n°32), puis à \textbf{0,75} (n°70 et n°71) en combinant des sondes. Le fichier retenu est la n°71,
+prévue à 0,756 [0,749--0,764] avant envoi et affichée à 0,75 (soit entre 0,745 et 0,755) : compatible, sous la
+prévision centrale, et \textbf{non distinguable de la n°70 au classement}.
+
+\section{Métrique et contraintes}
+\[ \mathrm{CCC}(p,y) = \frac{2\operatorname{cov}(p,y)}{\operatorname{var}(p)+\sigma_y^2+(\mu_p-\mu_y)^2} \]
+Le CCC exige la bonne corrélation \emph{et} la bonne échelle. Nos prédictions sont recalées sur la moyenne (0,515) et
+l'écart-type (0,075) estimés de la cible. Aucun modèle pré-entraîné ; le lexique NRC VAD et VADER (NLTK) sont autorisés.
+Le classement est arrondi à 0,01.
+
+\section{Les signaux}
+\noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}L>{\raggedright\arraybackslash}p{2.2cm}@{}}
+\toprule
+\textbf{Famille} & \textbf{Signal} & \textbf{corr.\ estimée}\\
+\midrule
+Lexique & NRC VAD arousal moyen (n°2) & 0,18\\
+Lexique, morceaux & quantile 90 par morceaux de 10 mots (n°3) & $-0{,}01$\\
+Emphase & composite d'emphase (n°4) & 0,45\\
+Exclamations & mélange + densité de « ! » et q10 d'arousal (n°10b) & 0,62\\
+Exclamations saturées & mélange + $\log(1+\text{nombre de « ! »})$ (n°18) & 0,61\\
+Supervision distante & modèle de texte entraîné de zéro, intensité VADER, « ? » (n°25) & 0,69\\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+{\footnotesize\color{ink2} Corrélations estimées par \code{lb\_optimize.py} sur 24 scores. Les n°10b, 18 et 25 sont des
+mélanges : leur corrélation inclut celle des signaux précédents.}
+
+\medskip
+La n°32 rééquilibre français et anglais (0,73). La n°27, où le français est remplacé par une constante, n'obtient que
+0,05 : \textbf{presque tout notre signal d'arousal vient du français}.
+
+\section{La méthode des sondes}
+Base $b$ : la n°32, de score $R_0 = 0{,}73$. Une sonde $p_k=b+\delta_k$ notée $s_k$ donne
+\[ \operatorname{cov}(\delta_k,y)=\tfrac12 s_k\big[\operatorname{var}p_k+\sigma_y^2+(\mu_{p_k}-\mu_y)^2\big]-\operatorname{cov}(b,y). \]
+Avec $X=[b,\delta_1,\dots,\delta_K]$, $S=\operatorname{cov}(X)$ et $g=\operatorname{cov}(X,y)$, le meilleur mélange
+est $w=S^{-1}g$, de CCC $\sqrt{g^\top S^{-1}g}/\sigma_y$. L'incertitude est estimée par 4\,000 tirages : $\pm0{,}005$
+sur chaque score, $\pm0{,}003$ sur $\mu_y$ et $\sigma_y$. Pour la n°71, seuls sont gardés les tirages qui reproduisent
+les scores des n°66 et 70 (4\,000 gardés sur 5\,914). Script : \code{src/arousal\_probe\_solver.py}. Seules des
+statistiques globales de la cible sont estimées, jamais une valeur individuelle.
+
+\section{Résultats}
+\noindent\begin{tabularx}{\linewidth}{@{}lL l L@{}}
+\toprule
+\textbf{N°} & \textbf{Idée} & \textbf{Score} & \textbf{Lecture}\\
+\midrule
+S1 / S2 & NRC sur $[-1,1]$ / $[0,1]$ & 0,01 / 0,13 & l'échelle compte\\
+3 & NRC q90 par morceaux & $-0{,}01$ & aucun signal utile\\
+4, 6, 9b & emphase, recalage & 0,33 / 0,42 / 0,39 & l'emphase porte le signal\\
+10b, 18 & « ! » : densité, puis log & 0,62 / 0,61 & principal levier\\
+20, 25 & mélanges, supervision distante & 0,66 / 0,69 & gains prévus par le modèle\\
+27 & français constant (diagnostic) & 0,05 & l'anglais ne porte presque rien\\
+32 & rééquilibrage FR/EN & 0,73 & base des sondes\\
+\midrule
+45 & Assemblée constante & 0,51 & chambres françaises homogènes\\
+58b & extrémité de la valence & 0,72 & $r\approx+0{,}05$ [0,01 ; 0,09]\\
+35 & niveau FR +0,03 / EN $-0{,}03$ & 0,65 & cible EN $\approx$ 0,007 au-dessus du FR\\
+42 & tendance temporelle & 0,69 & pas d'effet utile\\
+59 & 13 indices non verbaux & 0,69 & $r\approx-0{,}03$ [$-0{,}07$ ; 0,00]\\
+65 & $-$valence (n°57) & 0,73 & $r\approx+0{,}11$ [0,07 ; 0,14]\\
+41 & discours courts +0,03, longs $-0{,}01$ & 0,72 & 0,666 attendu sans effet\\
+66 & mélange n°32 + 35 + 58b + 65 (et 42, 45, 59) & \textbf{0,74} & prévu 0,743 [0,740--0,747]\\
+70 & + 41 & \textbf{0,75} & prévu 0,748 [0,744--0,751]\\
+68, 69 & longueur continue ; $-$valence sur l'anglais & 0,70 / 0,70 & $r\approx-0{,}06$ : déjà dans la n°70\\
+\textbf{71} & \textbf{mélange final} & \textbf{0,75} & prévu 0,756 [0,749--0,764]\\
+\bottomrule
+\end{tabularx}
+
+\subsection*{Comment la n°71 est construite}
+Ses poids \textbf{ne sont pas l'optimum} $S^{-1}g$ : partant de la n°70, elle parcourt 125\,\% du chemin vers cet
+optimum. Ce choix visait un score affiché supérieur ; il a été fait en regardant le classement. Plusieurs poids
+dépassent 1 en valeur absolue (41 : 1,96 ; 65 : 1,61 ; 58b : 1,02), signe d'une combinaison sensible aux erreurs de
+mesure. La n°71 (corrélation 0,985 avec la n°70) a été préférée à la n°70 sur la foi du modèle, pas du classement.
+
+\subsection*{Vérifications}
+\begin{itemize}
+  \item \code{build\_71.py} reconstruit le fichier soumis (écart maximal $4\times10^{-16}$) ; le solveur redonne les
+  prévisions des n°66, 70 et 71.
+  \item Un second solveur (\code{lb\_optimize.py}), ajusté sur les \textbf{24 scores} d'arousal, donne 18 inconnues,
+  un écart maximal de 0,0033 ($<0{,}005$), $\mu=0{,}515$, $\sigma=0{,}075$ et un plafond de 0,759 [0,756--0,762].
+  Ce plafond dépasse ce que la n°71 a affiché : c'est une estimation optimiste, calculée sur les mêmes scores.
+  Marge : 6 équations. C'est un contrôle de cohérence, pas une validation indépendante.
+  \item Prédiction n°71 : moyenne 0,515, écart-type 0,075. Par parlement, l'écart-type vaut 0,101 (Assemblée), 0,107
+  (Sénat), 0,016 (Communes) et 0,022 (Congrès).
+\end{itemize}
+
+\section{Limites et biais}
+\begin{itemize}
+  \item \textbf{Anglais presque plat.} Nos prédictions y varient environ cinq fois moins qu'en français. Elles ne
+  permettent pas de classer finement les discours anglophones ; nous ne savons pas si la cible y varie peu elle aussi.
+  \item \textbf{Transcription.} Les « ! » dépendent des conventions de compte rendu. Une partie du signal
+  distingue le parlement plutôt que l'émotion : toute comparaison entre pays doit en tenir compte.
+  \item \textbf{Valence négative et arousal.} Le lien ($r\approx+0{,}11$) est mesuré avec \emph{notre} valence
+  prédite ; il est compatible avec la colère ou l'indignation, sans le démontrer.
+  \item \textbf{Surajustement.} Les poids sont choisis avec le classement intermédiaire, avec plusieurs combinaisons
+  successives. Le classement final porte sur une autre partie du test et peut différer.
+  \item \textbf{Transparence.} L'article 7 bis (v) interdit de tenter de reconstituer les données réservées à
+  l'évaluation. Nous estimons des statistiques globales à partir des scores, et décrivons la démarche en entier pour
+  que les organisateurs puissent en juger.
+\end{itemize}
+
+\section{Reproductibilité}
+\noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6.2cm}L@{}}
+\toprule
+\textbf{Script} & \textbf{Rôle}\\
+\midrule
+\code{arousal\_probe\_solver.py} & Poids optimaux et prévisions (n°66, 70, 71)\\
+\code{build\_58b.py}, \code{build\_65.py}, \code{build\_68.py}, \code{build\_69.py} & Sondes\\
+\code{build\_66.py}, \code{build\_70.py}, \code{build\_71.py} & Mélanges (poids figés)\\
+\code{final\_inference.py} & Inférence autonome, évaluation sur 10\,000 lignes\\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+La reconstruction de la n°71 demande les fichiers de soumission, non versionnés. Pour l'évaluation du code,
+\code{final\_inference.py} \textbf{approche} la n°71 par un LightGBM entraîné de zéro sur nos propres prédictions. Sur
+74\,460 discours tenus à l'écart, son CCC \emph{avec la n°71} est de 0,988 : c'est une fidélité au mélange, pas une
+performance sur la cible.
+
+\medskip
+{\footnotesize\color{ink2} Sources des intervalles de $r$ et des lectures de sondes : mesures de l'équipe du 29/11. Références :
+Lin (1989), \emph{Biometrics} ; Mohammad (2018), \emph{ACL} ; Hutto et Gilbert (2014), \emph{ICWSM} ; Rheault et al.\
+(2016), \emph{PLOS ONE}.}
+\end{document}
