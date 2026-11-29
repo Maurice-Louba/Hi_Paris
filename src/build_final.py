@@ -35,7 +35,7 @@ PROBES = ["submission_50_distantV_distantA", "submission_51_negV_questA", "submi
           "submission_45_diag_assemblee_const", "submission_46_diag_uk_const", "submission_48_iter1",
           "submission_56_iterDistant", "submission_57_poolV",
           "submission_49c_iter2wide", "submission_58b_vextremeA_dose025",
-          "submission_60_splitV_w2v_vs_vader", "submission_42b_timeV_on57",
+          "submission_60b_splitV_w2v", "submission_42b_timeV_on57",
           "submission_63_contrastANvsSEN", "submission_59_iterA1_cues"]
 
 
