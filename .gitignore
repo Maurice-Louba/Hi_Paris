@@ -1,0 +1,29 @@
+# --- Confidential challenge data (Règlement art. 7 bis & 13): NEVER commit ---
+data/
+*.csv
+*.parquet
+*.xlsx
+*.pdf
+*.tsv
+*.gz
+Hi!ckathon-Challenge/
+Hi!ckathon2026-Participants/
+submissions/
+models/
+
+# --- Environment / caches ---
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+
+# NRC VAD lexicon (non-commercial licence): never commit
+lexiques/
+*NRC-VAD*
+
+# --- local model artefacts (large or experimental) ---
+models/emotion_score_*/
+*.joblib
+models/distant/
+models/w2v/
