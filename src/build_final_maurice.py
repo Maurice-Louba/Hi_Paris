@@ -38,7 +38,7 @@ BASE_ING = [
     "it2c=parquet:submissions/_iter2c_direction.parquet#dir_iter2c",
 ]
 PROBES = {  # scored file name -> ingredient added once that file has a valence score
-    "submission_60_splitV_w2v_vs_vader.csv": "split=parquet:submissions/_split_direction.parquet#dir_split",
+    "submission_60b_splitV_w2v.csv": "split=parquet:submissions/_split_direction.parquet#dir_split",
     "submission_42b_timeV_on57.csv": "time=parquet:submissions/_time_contrast.parquet#c_time",
     "submission_41_probe_short.csv": "short=parquet:submissions/_short_contrast.parquet#c_short",
     "submission_37_probe_uk_vs_us.csv": "ukus=parquet:submissions/_source_contrasts.parquet#c3_uk_vs_us",
