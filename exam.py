@@ -17,8 +17,11 @@ from final_inference import TARGETS, predict_frame  # noqa: E402
 
 def main():
     t0 = time.time()
+
     df = pd.read_csv('train.csv', nrows=10000)
+
     t1 = time.time()
+    
     out = predict_frame(df)
     t2 = time.time()
     assert len(out) == len(df) and not out.isna().any().any(), "missing rows or values"

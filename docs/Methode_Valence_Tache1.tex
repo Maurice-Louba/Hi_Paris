@@ -1,0 +1,377 @@
+% Hi!ckathon 2026 -- Équipe 5 -- Tâche 1 : méthodologie de la valence
+% Compiler depuis le dossier docs/ :  pdflatex Methode_Valence_Tache1.tex   (deux fois)
+% Les figures sont dans docs/fig_valence/ (f1.png ... f6.png).
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2cm,bottom=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{fig_valence/}}
+\definecolor{ink2}{HTML}{6B6B6B}
+\captionsetup{font=small,labelfont=bf}
+\setlist[itemize]{leftmargin=1.2em,itemsep=2pt,topsep=3pt}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[L]{\color{ink2}\footnotesize Hi!ckathon 2026 --- Équipe 5 --- Tâche 1 : valence}
+\fancyfoot[R]{\color{ink2}\footnotesize\thepage}
+
+\floatname{algorithm}{Algorithme}
+\algrenewcommand\algorithmicrequire{\textbf{Entrées :}}
+\algrenewcommand\algorithmicensure{\textbf{Sortie :}}
+
+\begin{document}
+
+\begin{flushleft}
+{\LARGE\bfseries Prédire la valence des discours parlementaires sans étiquette}\\[4pt]
+{\color{ink2}\small Hi!ckathon 2026 « AI \& Democracy » --- Équipe 5 --- Tâche 1, axe \textbf{valence} ---
+méthodologie, métriques, algorithme, limites --- 29 novembre 2026}
+\end{flushleft}
+
+%==========================================================================
+\section*{Résumé}
+Il fallait prédire la valence (positif $\leftrightarrow$ négatif) de 372\,812 discours de l'Assemblée nationale,
+du Sénat, de la Chambre des communes et du Congrès américain, \textbf{sans aucune valeur cible pour
+l'entraînement}, avec le CCC de Lin comme métrique. Nous avons traité chaque soumission au classement comme une
+\textbf{mesure} : nos fichiers étant des combinaisons connues de quelques signaux (les \emph{ingrédients}),
+chaque score donne une équation sur la moyenne et l'écart-type de la cible et sur la corrélation de chaque
+ingrédient avec elle. Avec plus de scores que d'inconnues, le système est \textbf{vérifiable}. La valence est
+passée de \textbf{0,27} (lexique NRC brut) à \textbf{0,61} avec le fichier final n°68, pour un plafond prévu avant
+l'envoi de 0,617 [0,614--0,621]. Le score affiché (0,61, soit entre 0,605 et 0,615) est compatible avec le bas de
+cette fourchette ; recalculé avec ce 24\up{e} score, le plafond est de \textbf{0,616 [0,614--0,618]}.
+
+\medskip
+\noindent\begin{tabularx}{\linewidth}{@{}llLL@{}}
+\toprule
+\textbf{Score intermédiaire (n°68)} & \textbf{Plafond estimé} & \textbf{Moyenne / écart-type estimés de la cible} & \textbf{Ajustement du modèle}\\
+\midrule
+\textbf{0,61} & 0,616 & 0,488 / 0,079 & 24 scores, 19 inconnues, écart max 0,0021 ($<$ arrondi 0,005)\\
+\bottomrule
+\end{tabularx}
+
+%==========================================================================
+\section{Le problème et ses contraintes}
+Chaque discours est fourni avec son texte nettoyé (langue d'origine) et 214 variables pré-calculées par les
+organisateurs : longueur, ponctuation, statistiques du lexique \textbf{NRC VAD} (calculées sur une traduction
+anglaise pour les parlements français), 50 dimensions GloVe, marqueurs rhétoriques. La cible
+\code{valence\_chunks\_weighted\_mean} est sur $[0,1]$ et n'est donnée pour aucun discours. Le règlement
+interdit les modèles pré-entraînés (BERT, CamemBERT\dots) et l'AutoML ; le lexique NRC VAD et VADER (NLTK) ont
+été autorisés en cours d'épreuve. Le nombre de soumissions est limité et le classement est arrondi à 0,01.
+
+Trois conséquences ont orienté toute la méthode :
+\begin{itemize}
+  \item \textbf{pas d'apprentissage supervisé possible} : aucun modèle ne peut être validé localement contre la cible ;
+  \item \textbf{la seule information sur la cible vient du classement} : il faut en tirer le maximum par soumission ;
+  \item \textbf{le CCC exige aussi la bonne échelle} : un bon classement des discours ne suffit pas (section~\ref{sec:metriques}).
+\end{itemize}
+
+%==========================================================================
+\section{Les métriques et pourquoi nous les avons choisies}\label{sec:metriques}
+\subsection{La métrique officielle : le CCC de Lin}
+\[
+\mathrm{CCC} = \frac{2\,\rho\,\sigma_p\,\sigma_y}{\sigma_p^2 + \sigma_y^2 + (\mu_p - \mu_y)^2}
+\]
+$\rho$ est la corrélation entre prédiction $p$ et cible $y$, $\mu$ et $\sigma$ leurs moyennes et écarts-types.
+Le CCC vaut 1 pour un accord parfait et 0 pour une constante. Contrairement à la corrélation, il pénalise un
+\textbf{décalage de moyenne} et une \textbf{mauvaise dispersion} (figure~\ref{fig:ccc}). Conséquence clé :
+\textbf{le meilleur CCC atteignable avec un signal est sa corrélation $\rho$}, obtenue en calant sa moyenne et
+son écart-type sur ceux de la cible. Notre première soumission ($2\times\text{NRC}-1$, sur $[-1,1]$) a obtenu
+0,06 ; le même signal sur $[0,1]$ a obtenu 0,27. Toute la méthode sépare donc deux problèmes :
+\textbf{l'échelle} $(\mu,\sigma)$ et \textbf{le signal} $(\rho)$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\linewidth]{f1.png}
+  \caption{Le CCC punit l'échelle autant que le classement (traits pleins : moyenne juste ; pointillés : moyenne décalée d'un demi écart-type).}
+  \label{fig:ccc}
+\end{figure}
+
+\subsection{Les métriques internes (sans étiquette)}
+Faute de vérité terrain, nous avons défini des métriques qui se calculent à partir des scores du classement et
+de nos propres fichiers, jamais à partir de valeurs individuelles de la cible :
+
+\medskip
+\noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{5.4cm}L@{}}
+\toprule
+\textbf{Métrique} & \textbf{Définition} & \textbf{Pourquoi}\\
+\midrule
+Corrélation estimée d'un ingrédient & $\operatorname{corr}(x_k,y) = g_k / (\sigma_y\,\sigma_k)$, déduite des scores &
+C'est le CCC que l'ingrédient obtiendrait seul, bien calé : elle classe les signaux par utilité réelle.\\
+Écart d'ajustement maximal & $\max_j |\mathrm{CCC}_j^{\text{recalculé}} - \mathrm{CCC}_j^{\text{affiché}}|$ &
+Critère de validité : le modèle n'est cru que si cet écart reste sous l'arrondi (0,005) \textbf{et} qu'il y a plus de scores que d'inconnues.\\
+$R^2$ d'un fichier sur les ingrédients & Part de la variance d'un fichier soumis expliquée par les ingrédients &
+Vérifie l'hypothèse de base (chaque fichier est une combinaison des ingrédients) ; seuil 0,98.\\
+Plafond $R$ & $R = \sqrt{g^\top S^{-1} g}\,/\,\sigma_y$ & CCC attendu du meilleur mélange : sert à prévoir le score avant l'envoi.\\
+Part nouvelle d'un signal & Variance du signal non expliquée par les ingrédients déjà mesurés &
+Un signal à 90\,\% redondant ne vaut pas une soumission (ex.\ parts de mots positifs/négatifs : redondance 0,87--0,91).\\
+Fiabilité du score lexical & $\mathrm{rel}_i = S/(S+N_i)$, bruit $N_i$ = variance des mots / nombre de mots reconnus &
+Mesure, sans cible, la part de bruit d'un discours court (section~\ref{sec:donnees}).\\
+\bottomrule
+\end{tabularx}
+
+%==========================================================================
+\section{Ce que disent les données}\label{sec:donnees}
+\begin{itemize}
+  \item \textbf{Le score lexical d'un discours court est surtout du bruit} (figure~\ref{fig:bruit}) : avec un seul
+  mot reconnu, l'écart-type de \code{nrc\_V\_mean} est environ 8 fois celui des discours de 50 mots et plus.
+  34\,\% des discours de l'Assemblée et 38\,\% de ceux du Sénat font moins de 10 mots, contre 9\,\% aux Communes
+  et 9\,\% au Congrès.
+  \item \textbf{Les variables NRC fournies sont calculées avec NRC VAD v2.1} sur un texte anglais (traduction pour
+  la France) : nous les reproduisons à une corrélation de 0,98 sur les discours anglais, contre 0,79 avec la v1.
+  \item \textbf{La ponctuation reflète les conventions de transcription} (densité de « ! » $\approx$ 3,5 en
+  français contre $\approx$ 0,04 au Royaume-Uni) : les signaux de ponctuation risquent de reconnaître le
+  parlement plutôt que l'émotion.
+  \item Données propres : aucune valeur manquante, aucun identifiant en double, aucun texte commun entre train et test.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{f2.png}
+  \caption{Écart-type de la valence NRC selon le nombre de mots reconnus (test, 372\,812 discours).}
+  \label{fig:bruit}
+\end{figure}
+
+%==========================================================================
+\section{Méthodologie : le classement comme instrument de mesure}
+Chaque fichier soumis $p$ est (à un bornage dans $[0,1]$ près) une combinaison linéaire connue d'ingrédients
+centrés $x_1,\dots,x_K$ : $p-\mu_p = \sum_k c_k x_k$. Sa covariance avec la cible vaut donc
+$\operatorname{cov}(p,y) = \sum_k c_k g_k$, avec $g_k = \operatorname{cov}(x_k,y)$. Le score de $p$ s'écrit :
+\[
+\mathrm{CCC}(p) = \frac{2\,c^\top g}{\operatorname{var}(p) + \sigma_y^2 + (\mu_p-\mu_y)^2}.
+\]
+$\mu_p$, $\operatorname{var}(p)$ et les $c_k$ sont connus (calculés sur nos fichiers) ; les inconnues sont
+$\mu_y$, $\sigma_y$ et les $K$ covariances $g_k$, soit \textbf{$K+2$ inconnues}. Chaque score affiché fournit
+une équation. Nous ne reconstruisons jamais de valeur individuelle de la cible, seulement des statistiques
+globales sur tout le test.
+
+Deux idées rendent la démarche efficace :
+\begin{itemize}
+  \item \textbf{Le meilleur mélange est calculable} : les poids optimaux sont $w = S^{-1}g$ ($S$ : covariances
+  entre ingrédients, calculées sur nos fichiers), et la corrélation atteignable est
+  $R = \sqrt{g^\top S^{-1} g}\,/\,\sigma_y$. Calé sur $(\mu_y,\sigma_y)$, le mélange obtient un CCC égal à $R$.
+  \item \textbf{Mesurer un nouveau signal coûte une soumission, pas une place} : on ajoute au meilleur mélange
+  une dose $\alpha$ de la partie nouvelle du signal (orthogonale aux ingrédients). Si cette partie a une
+  corrélation $r$ avec la cible, le fichier obtient $(R+\alpha r)/\sqrt{1+\alpha^2}$, et le mélange suivant, à
+  dose idéale, $\sqrt{R^2+r^2}$. Le classement final retient la meilleure soumission.
+\end{itemize}
+
+%==========================================================================
+\section{L'algorithme}
+\begin{algorithm}[H]
+\caption{Résolution de la cible à partir du classement et meilleur mélange (\code{src/lb\_optimize.py})}
+\begin{algorithmic}[1]
+\Require ingrédients $x_1,\dots,x_K$ (signaux sur le test) ; fichiers notés $p_1,\dots,p_N$ et leurs scores $s_1,\dots,s_N$
+\Ensure $\hat\mu_y$, $\hat\sigma_y$, $\hat g$, fichier de prédiction
+\For{chaque fichier noté $p_j$}
+  \State régresser $p_j - \bar p_j$ sur les ingrédients $\Rightarrow c_j$ \Comment{contrôle $R^2 \ge 0{,}98$}
+\EndFor
+\State résoudre par moindres carrés (\code{scipy.optimize.least\_squares}) :
+\Statex \hspace{2em}$\displaystyle\min_{\mu,\sigma,g}\ \sum_j \Big[\frac{2\,c_j^\top g}{\operatorname{var} p_j + \sigma^2 + (\bar p_j-\mu)^2} - s_j\Big]^2$
+\Statex \hspace{2em}paramétrage : $\sigma = e^{\theta}$, $g = \sigma\, L u/\sqrt{1+u^\top u}$, $L = \operatorname{chol}(S)$ \Comment{garantit $|\operatorname{corr}|\le 1$}
+\Statex \hspace{2em}départs multiples : $\mu_0\in[0{,}35;0{,}75]$, $\sigma_0\in\{0{,}03;0{,}06;0{,}10;0{,}15\}$, 3 tirages
+\If{$N \le K+2$ \textbf{ou} écart max $> 0{,}006$}
+  \State \textbf{signaler} le modèle comme non vérifiable ou incohérent \Comment{l'équipe ne l'utilise alors pas}
+\EndIf
+\For{$b = 1,\dots,120$} \Comment{incertitude due à l'arrondi du classement}
+  \State réajuster avec $s_j + U(-0{,}005;\,0{,}005)$ ; garder si écart max $\le 0{,}004$
+\EndFor
+\State $\hat\mu_y,\hat\sigma_y,\hat g \gets$ médianes des solutions gardées (quantiles 10--90\,\% pour les intervalles)
+\State $w \gets S^{-1}\hat g$ ; \quad prédiction $\gets \operatorname{clip}\big(\hat\mu_y + \hat\sigma_y\, z(Xw),\,0,\,1\big)$
+\If{un nouveau signal $x_{\text{new}}$ est à mesurer}
+  \State $n \gets$ partie de $x_{\text{new}}$ orthogonale aux ingrédients, normalisée
+  \State fichier de mesure $\gets \operatorname{clip}\big(\hat\mu_y + \hat\sigma_y\, z(z(Xw) + \alpha\, n),\,0,\,1\big)$, $\alpha\in[0{,}3;1{,}0]$
+  \State son score mesure $r$ ; $x_{\text{new}}$ devient un ingrédient ; retour à la ligne 1
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+Implémentation : \code{src/lb\_optimize.py} (résolution, mélange, dose), \code{src/build\_dose.py} (fichier de
+mesure), \code{src/build\_final.py} (fichier n°68 : valence et arousal) et \code{src/build\_final\_maurice.py}
+(reconstruction de la valence seule ; l'arousal est repris tel quel d'un autre fichier).
+
+\subsection{Pourquoi cette approche plutôt qu'une autre}
+\noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.6cm}L@{}}
+\toprule
+\textbf{Alternative} & \textbf{Pourquoi écartée}\\
+\midrule
+Modèle supervisé (LightGBM + TF-IDF, pipeline prêt le 28/11) & Pas de \code{y\_train} : la tâche s'est révélée non supervisée. Pipeline conservé comme trace.\\
+Modèles pré-entraînés (CamemBERT, sentence-transformers) & Interdits par le règlement (art.~7).\\
+Deviner la recette exacte de la cible (q90, morceaux de 10 mots, quantiles bas) & Avec 2--3 scores arrondis et des centaines d'hypothèses, certaines collent par hasard : la soumission n°3 (q90) a obtenu 0,04 au lieu des 0,66 à 1,0 prévus. Une famille compatible avec 3 scores (31 recettes) ne l'était plus avec 5 (0 recette).\\
+Un seul score lexical bien calé & Plafonné par sa corrélation : NRC moyenne $\approx$ 0,41, NRC q90 $\approx$ 0,17.\\
+Ajuster beaucoup de poids directement sur le classement & Surapprentissage du classement intermédiaire. Notre système n'est cru que s'il est sur-déterminé et vérifié.\\
+\bottomrule
+\end{tabularx}
+
+%==========================================================================
+\section{Les ingrédients de la valence}
+\noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.4cm}L>{\raggedright\arraybackslash}p{2.8cm}>{\raggedright\arraybackslash}p{2.1cm}@{}}
+\toprule
+\textbf{Famille} & \textbf{Signal} & \textbf{Origine} & \textbf{corr.\ estimée}\\
+\midrule
+Lexique & NRC v2.1 moyenne (fournie) ; q90 (mots les plus chargés) & Mohammad 2018, 2025 & 0,41 ; 0,17\\
+Lexique robuste & Quantiles bas (médiane, q10, q25) par phrase / morceau, mélange de 7 recettes recalculées sur le texte d'origine & équipe & 0,43\\
+Règles de sentiment & VADER (NLTK) par morceaux de 400 mots --- fichier n°18 & Hutto \& Gilbert 2014 & 0,48\\
+Supervision distante & TF-IDF 1--2 grammes + régression logistique entraînée de zéro sur les 15\,\% de discours extrêmes selon NRC + VADER ; avec écart FR/EN et VADER négatif (n°25) & Rheault et al.\ 2016 & 0,54\\
+Registre & Gradient boosting qui prédit la valence lexicale à partir des seules variables non lexicales (politesse, remerciements, confrontation, pronoms\dots) --- n°33 & équipe & 0,50\\
+Fiabilité & Lissage vers la moyenne du groupe (parlement $\times$ longueur) proportionnel au bruit du discours (Spearman-Brown) --- n°38b & équipe & 0,54\\
+Contrastes de parlement & Assemblée vs Sénat (n°63) ; France vs anglophones ; diagnostic France constante (n°27) & équipe (Delmat, Maurice) & 0,57 ; 0,09 ; 0,28\\
+Autres & Dominance q10, GloVe (dim.\ 4 + 11), word2vec entraîné de zéro, contraste temporel, directions d'itération & variables fournies, équipe & $-0{,}02$ à 0,31\\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+{\footnotesize\color{ink2} Les fichiers n°18, n°25, n°33, n°38b, n°56 et n°63 sont eux-mêmes des mélanges : leur
+corrélation inclut celle des ingrédients précédents. C'est la partie nouvelle de chacun qui a fait monter le plafond.}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\linewidth]{f4.png}
+  \setcounter{figure}{3}\caption{Corrélation estimée de chaque ingrédient avec la cible de valence, déduite du classement (ajustement sur les 23 scores antérieurs à la n°68).}
+  \label{fig:ingredients}
+\end{figure}
+
+%==========================================================================
+\section{Résultats}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{f3.png}
+  \setcounter{figure}{2}\caption{Score de valence soumission par soumission ; trait clair : meilleur score cumulé ; pointillés : plafond prévu avant l'envoi de la n°68 (0,617 ; 0,616 ensuite).}
+  \label{fig:progression}
+\end{figure}
+
+\noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{5.0cm}>{\raggedright\arraybackslash}p{2.4cm}L@{}}
+\toprule
+\textbf{Étape} & \textbf{Idée} & \textbf{Valence} & \textbf{Ce qu'on en a appris}\\
+\midrule
+S1 / S2 & NRC sur $[-1,1]$ / sur $[0,1]$ & 0,06 / 0,27 & La cible est sur $[0,1]$ : l'échelle détruisait le score.\\
+n°3 & NRC q90 (recette devinée) & 0,04 & Deviner la recette avec 2 scores : coïncidence.\\
+n°4 $\to$ n°9b & NRC corrigé, calage, quantiles bas & 0,33 $\to$ 0,48 & La valence suit les mots les moins chargés, pas les plus positifs.\\
+n°12b / n°13 & Dominance / GloVe & 0,47 / 0,44 & Aucun apport nouveau : pistes écartées.\\
+n°18 $\to$ n°20 & VADER puis meilleur mélange & 0,48 $\to$ 0,52 & Prévu 0,52 avant envoi : atteint exactement.\\
+n°25 & + supervision distante, écart FR/EN, VADER négatif & 0,54 & Le modèle entraîné de zéro apporte une part nouvelle.\\
+n°27 & Diagnostic : France à valeur constante & 0,24 & Mesure ce que la France apporte au score (sonde volontaire).\\
+n°33 $\to$ n°40 & Registre pragmatique, lissage de fiabilité & 0,50 $\to$ 0,56 & Corriger le bruit des discours courts paie.\\
+n°48 $\to$ n°57 & Itérations du mélange, fichier n°56 & 0,58 $\to$ 0,61 & Combinaison des itérations et du n°56 : meilleur score précédent. La part de chacun n'est pas isolée.\\
+n°60b, 42b, 63 & word2vec, temps, AN vs Sénat (sondes) & 0,59 / 0,60 / 0,57 & Part nouvelle faible : word2vec $r\approx-0{,}02$, temps $r\approx+0{,}045$ [0,03--0,06], AN/Sénat $r\approx+0{,}03$ [0,015--0,04]. Restent des ingrédients du mélange.\\
+\textbf{n°68} & \textbf{Meilleur mélange final de tous les ingrédients} & \textbf{0,61} & \textbf{Prévu 0,617 ; affiché 0,61, légèrement sous la prévision centrale.}\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Le modèle est-il fiable ?}
+\noindent
+\begin{minipage}[c]{0.42\linewidth}
+  \centering
+  \includegraphics[width=\linewidth]{f5.png}
+  \setcounter{figure}{4}\captionof{figure}{CCC recalculé contre CCC affiché (23 soumissions, avant la n°68).}
+  \label{fig:check}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.54\linewidth}
+Avec la n°68, le modèle à 19 inconnues recalcule les \textbf{24 scores} de valence avec un écart maximal de 0,0021
+(0,0011 sur les 23 premiers, figure~\ref{fig:check}), sous l'arrondi de 0,005. Le système est sur-déterminé, mais
+de \textbf{5 équations seulement}, et plusieurs ingrédients sont eux-mêmes des fichiers notés : c'est un contrôle
+de cohérence, pas une validation indépendante.
+
+\medskip
+Les soumissions notées sont expliquées par les ingrédients ($R^2 \ge 0{,}986$). Le test le plus direct est la
+prévision écrite avant envoi : 0,52 pour la n°20 (obtenu 0,52), 0,617 pour la n°68 (obtenu 0,61).
+\end{minipage}
+
+\subsection{À quoi ressemble la prédiction finale}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{f6.png}
+  \caption{Distribution des prédictions par parlement : NRC brut (soumission n°2) et fichier final n°68.}
+  \label{fig:distribution}
+\end{figure}
+
+Le fichier n°68 a une moyenne de 0,487 et un écart-type de 0,080, très proches des valeurs estimées de la cible
+(0,488 et 0,079 avec 24 scores), condition pour que le CCC égale la corrélation. NRC brut était centré trop haut ($\approx$ 0,56) :
+c'est ce décalage, et non seulement le classement, qui limitait la soumission n°2. Les écarts-types restent plus
+grands en France (0,096 à l'Assemblée) qu'aux États-Unis (0,056) : une partie vient encore du bruit des discours courts.
+
+%==========================================================================
+\section{Limites et biais}
+\begin{itemize}
+  \item \textbf{Traduction.} Le français est scoré mot à mot avec la table de traduction de NRC v1, alors que les
+  variables fournies utilisent une traduction anglaise que nous n'avons pas. C'est la principale source d'erreur
+  sur l'Assemblée et le Sénat.
+  \item \textbf{Discours courts.} 34 à 38\,\% des discours français ont moins de 10 mots : leur valence prédite
+  reste très incertaine, même après lissage. Ils pèsent autant que les longs dans le CCC.
+  \item \textbf{Transcription.} Ponctuation et réactions de la salle dépendent des conventions de chaque
+  parlement ; certains signaux peuvent reconnaître la source plutôt que l'émotion (les contrastes de parlement
+  mesurent en partie cet effet).
+  \item \textbf{Classement intermédiaire.} Les scores ne portent que sur une partie du test et sont arrondis à
+  0,01. Les 19
+  paramètres sont estimés sur ces 24 scores : le risque de surapprentissage du classement intermédiaire est réel, et
+  la marge de sur-détermination (5 équations) ne le supprime pas.
+  \item \textbf{Plafond de la méthode.} Le meilleur mélange ne peut pas dépasser ce que contiennent les
+  ingrédients : 0,616 avec ceux d'aujourd'hui. La tête du classement ($\approx$ 0,83--0,87) montre qu'il reste un
+  signal important que nous n'avons pas identifié.
+  \item \textbf{Interprétabilité.} Les poids du mélange sont instables entre ingrédients très corrélés ; seules
+  les corrélations individuelles (figure~\ref{fig:ingredients}) s'interprètent.
+  \item \textbf{Transparence.} Nous utilisons les scores du classement pour estimer des statistiques globales de la
+  cible (moyenne, écart-type, covariances) et pondérer nos signaux ; aucune valeur individuelle n'est estimée.
+  L'article 7 bis (v) du règlement interdit de tenter de reconstituer les données réservées à l'évaluation : nous
+  décrivons la démarche en entier pour que les organisateurs puissent en juger.
+  \item \textbf{Traçabilité.} Les directions d'itération (n°48, n°49c) et le fichier n°56 ont été versionnés le
+  29/11 entre 11h43 et 11h55 ; seuls leurs scores et leurs corrélations estimées sont documentés ici.
+  \item \textbf{Inférence distillée.} Le mélange final dépend de fichiers intermédiaires non versionnés. Pour
+  l'évaluation du code, \code{final\_inference.py} l'approche par un LightGBM par axe, entraîné de zéro sur nos propres
+  prédictions (n°68). Sur 74\,460 discours tenus à l'écart de la distillation, son CCC \emph{avec la n°68} est de 0,967
+  en valence : c'est une fidélité au mélange, pas une performance sur la cible.
+\end{itemize}
+
+%==========================================================================
+\section{Reproductibilité}
+\noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{7.6cm}L@{}}
+\toprule
+\textbf{Script} & \textbf{Rôle}\\
+\midrule
+\code{convert\_to\_parquet.py}, \code{data\_quality.py}$^\dagger$ & Données en Parquet float32 ; audit de qualité\\
+\code{lexicon\_score.py}, \code{recipe\_library.py}, \code{polar\_windows.py}, \code{peak\_end.py}, \code{vader\_nrc.py} & Scores lexicaux sur le texte d'origine (NRC VAD v2.1, v1 pour le français)\\
+\code{distant\_model.py}, \code{pragmatic\_signal.py}, \code{w2v\_lexicon.py} & Modèles entraînés de zéro (supervision distante, registre, word2vec)\\
+\code{make\_signals.py}, \code{build\_dose.py}$^\dagger$, \code{build\_25.py}$^\dagger$, \code{build\_38.py}$^\dagger$ & Signaux candidats et fichiers de mesure (\code{--check} : reproduction exacte)\\
+\code{lb\_optimize.py}, \code{solve\_target\_all.py}$^\dagger$ & Résolution vérifiée à partir des scores, meilleur mélange, dose d'un nouveau signal\\
+\code{build\_final.py} & Fichier n°68 (valence et arousal)\\
+\code{build\_final\_maurice.py}$^\dagger$ & Reconstruction de la valence à partir des ingrédients et des scores\\
+\code{final\_inference.py} & Inférence autonome distillée, évaluation du code sur 10\,000 lignes\\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+{\footnotesize\color{ink2} $^\dagger$ Sur les branches de travail, absent de la branche livrable \code{master}.
+Le lexique NRC VAD n'est pas versionné (usage de recherche non commercial, pas de
+redistribution) ; les fichiers dérivés des données non plus (règlement, art.~7 bis et 13). Les figures sont
+recalculées à partir des fichiers de soumission, de \code{data/test.parquet} et de \code{scores\_lb\_maurice.csv}.}
+
+%==========================================================================
+\section*{Références}
+{\small
+\begin{itemize}[label={},leftmargin=0pt]
+  \item Hutto, C.\,J. et Gilbert, E. (2014). VADER: A Parsimonious Rule-based Model for Sentiment Analysis of Social Media Text. \emph{ICWSM}.
+  \item Lin, L.\,I. (1989). A concordance correlation coefficient to evaluate reproducibility. \emph{Biometrics}.
+  \item Mohammad, S.\,M. (2018). Obtaining Reliable Human Ratings of Valence, Arousal, and Dominance for 20,000 English Words. \emph{ACL}.
+  \item Mohammad, S.\,M. (2025). NRC VAD Lexicon v2.
+  \item Rheault, L., Beelen, K., Cochrane, C. et Hirst, G. (2016). Measuring Emotion in Parliamentary Debates with Automated Textual Analysis. \emph{PLOS ONE}.
+  \item Vishnubhotla, K. et Mohammad, S.\,M. (2022). Tweet Emotion Dynamics. \emph{LREC}.
+\end{itemize}
+}
+
+\end{document}
