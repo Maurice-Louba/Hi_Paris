@@ -35,7 +35,8 @@ PROBES = ["submission_50_distantV_distantA", "submission_51_negV_questA", "submi
           "submission_45_diag_assemblee_const", "submission_46_diag_uk_const", "submission_48_iter1",
           "submission_56_iterDistant", "submission_57_poolV",
           "submission_49c_iter2wide", "submission_58_vextremeA",
-          "submission_57_final_valence", "submission_60_withinAN", "submission_61_withinSEN", "submission_62_withinUK"]
+          "submission_60_splitV_w2v_vs_vader", "submission_42b_timeV_on57",
+          "submission_63_contrastANvsSEN", "submission_59_iterA1_cues"]
 
 
 def main():
