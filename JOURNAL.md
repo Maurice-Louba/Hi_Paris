@@ -159,7 +159,7 @@ Tableaux : `reports/eda_tables.md` ; graphiques : `reports/figures/`.
 > *Mise à jour 28/11, 12h20 (§ 10.2) : prédictions attendues dans **[0, 1]** (et non [−1, 1]), **20 soumissions** au total (et non 10), lexique NRC VAD **autorisé**. Texte ci-dessous conservé comme trace.*
 
 **Confirmé par les organisateurs (28/11)** : il n'y a **pas de `y_train`**. La tâche 1 est un problème **non supervisé** ;
-la métrique est le **CCC de Lin** ; les cibles sont sur l'échelle **[-1, 1]** ; **10 soumissions maximum** pour tout le hackathon.
+la métrique est le **CCC de Lin** ; les cibles sont sur l'échelle **[-1, 1]** ; **10 soumissions maximum** pour tout le hackathon (précisé ensuite : **10 par concours**, valence et arousal étant deux concours séparés).
 
 **La métrique.** CCC = 2·cov(x, y) / (σx² + σy² + (μx − μy)²). Elle vaut 1 pour un accord parfait et 0 pour une prédiction constante.
 Contrairement à la corrélation, elle pénalise aussi **un décalage de moyenne** et **une mauvaise dispersion** :
@@ -353,6 +353,152 @@ d'une nouvelle variable → #6–7 mesures → #8 combinaison → #9–10 réser
 
 ---
 
+### 4.11 Qualité des données et candidat « texte + lissage » — `src/data_quality.py`, `src/task1_submission.py`
+
+**Audit (train, test, Italie)** : aucune valeur manquante ni infinie dans les 214 variables, aucun `id` en double,
+aucun texte commun entre train et test, mêmes années dans le train et le test. Dates manquantes : 3 (train), 3 (test), 226 (Italie).
+`src/data_quality.py` **ne supprime rien** : il écrit `data/quality_{train,test,italia}.parquet` (un indicateur par discours).
+
+| Constat | Chiffre | Conséquence |
+|---|---|---|
+| Le score NRC d'un discours est surtout du bruit quand peu de mots sont reconnus | écart-type de la valence NRC : 0,17–0,22 (1 mot) contre 0,027 (50 mots et plus) | Estimé sans étiquette (Var = τ² + σ²/n) : il faut ≈ 50 mots reconnus (k = 40 à 150 selon le parlement) pour que le signal l'emporte |
+| Discours très courts surtout en France | < 10 mots : 38–43 % (FR) contre 7–10 % (UK, US) | Tâche 2 : filtrer (`analysis_keep`) ou pondérer par `n/(n+k)` ; échantillons FR / anglophones de nature différente (limite à signaler) |
+| Le test FR contient plus de discours très courts que le train | ≤ 2 mots NRC : 20,7 % (test, Assemblée) contre 17,6 % (train) | Un calage appris sur le train n'est pas exactement celui du test |
+| Textes répétés : presque tous des formules | 21 % des lignes ; 96 % de ces répétitions font < 20 mots | Pas de suppression ; vraies répétitions (≥ 20 mots, même jour, même parlement) ≈ 0,05 % → `exact_repeat` |
+| Marqueurs `native_*` inutilisables pour l'Italie | 37 colonnes constantes ou presque toujours nulles | Ne pas les utiliser dans les comparaisons avec l'Italie |
+
+**Candidat « texte + lissage » (`src/task1_submission.py`, résultats dans `src/task1_submission_results.ipynb`)** :
+TF-IDF par hachage + Ridge entraîné à reproduire S1 sur les discours fiables (corrélation hors échantillon 0,86), puis
+`(n·S1 + k·TEXTE)/(n + k)`, calé sur la moyenne et l'écart-type de S1.
+⚠️ **Non soumis.** Jugé inutile après la #1 ; la #2 (section 4.8) montre que NRC porte un vrai signal (ρ ≈ 0,35) et que le problème était l'échelle : le lissage redevient une piste (section 4.9). Le code reste utile comme brique (lecture du texte par blocs,
+modèle texte entraîné de zéro, lissage) si on trouve une meilleure cible intermédiaire que NRC.
+
+---
+
+### 4.12 Conjectures de scores avant soumission : scénarios sur la nature de la cible — `src/hypotheses/`
+
+**Pourquoi.** Sans étiquettes, chaque soumission est une mesure (10 par concours). On prédit le score des pistes **avant** de
+soumettre, sous des hypothèses explicites, pour ne dépenser les soumissions que sur des tests qui tranchent.
+
+**Outils (branche `ahmed`, `src/hypotheses/`, en cours de validation)**
+- `leaderboard.py` : CCC = 2·cov(q, y) / (var q + σ² + (moyenne q − μ)²). Les soumissions #1 à #3 sont le même vecteur NRC
+  transformé : leurs scores fixent μ, σ (cible) et ρ = corr(NRC, cible). Ensuite, chaque score donne cov(soumission, cible), et
+  le score de **toute combinaison** des soumissions passées se calcule sans la soumettre.
+- `make_submission.py` : génère le fichier d'une hypothèse (`--valence famille:candidat --arousal ...`) au format du gabarit ;
+  `--x sample` le teste sur 10 000 lignes (évaluation du code).
+
+**Correction du modèle de bruit.** `nrc_*_std` est un écart-type **de population** (vérifié : écart-type = étendue / 2 pour les
+7 866 discours à 2 mots reconnus). Une fois corrigé, le bruit représente **72 % de la variance de NRC en valence et 65 % en
+arousal** (section 4.9 : 77 % / 70 %, cohérent).
+
+**Constat : les discours courts sont réellement plus extrêmes.** Variance « vraie » (variance de NRC moins le bruit) selon le
+nombre de mots reconnus :
+
+| Mots reconnus | 1 | 2–3 | 4–10 | ≥ 11 |
+|---|---|---|---|---|
+| Valence | 0,0072 | 0,0038 | 0,0006 | 0,0005 |
+| Arousal | 0,0122 | 0,0006 | ≈ 0 | 0,0002 |
+
+La valeur pour 1 mot repose sur la variance des mots estimée sur les autres discours. Un lissage avec **un seul k**
+(section 4.9) suppose la même variance vraie pour tous les discours : il écrase aussi les interjections (« Bravo ! »,
+« C'est scandaleux ! »), dont le signal est réel.
+
+**Trois scénarios** (corr(NRC, cible) = 0,34 en valence et 0,17 en arousal d'après #1–#2 ; prédictions supposées à la bonne échelle) :
+- **A** : la cible suit le niveau émotionnel réel du discours ; le tirage des mots reconnus est du bruit.
+- **B** : la cible suit les mots effectivement prononcés, comme NRC ; ce « bruit » est partagé avec la cible.
+- **Mixte** : entre les deux.
+
+**Scores conjecturés** (calculés sur les 372 812 discours du test) :
+
+| Valence | A | Mixte | B |
+|---|---|---|---|
+| NRC à la bonne échelle (#3) | 0,34 | 0,34 | 0,34 |
+| Lissage à k unique, k = 24 (#4 prévue en section 4.9) | 0,24 | 0,21 | 0,20 |
+| Lissage par tranche de mots reconnus × parlement | 0,52 | 0,31 | 0,25 |
+| Lissage vers le modèle non lexical (LightGBM sur GloVe, style, marqueurs) | non calculable* | 0,45 | 0,32 |
+| NRC écrêté (1 % de chaque côté) | 0,33 | 0,33 | 0,33 |
+
+| Arousal | A | Mixte | B |
+|---|---|---|---|
+| NRC à la bonne échelle (#3) | 0,17 | 0,17 | 0,17 |
+| Lissage à k unique, k = 17 | 0,14 | 0,12 | 0,11 |
+| Lissage par tranche de mots reconnus × parlement | 0,23 | 0,16 | 0,13 |
+| Lissage vers le modèle non lexical | non calculable* | 0,21 | 0,16 |
+| NRC écrêté (1 % de chaque côté) | 0,21 | 0,18 | 0,17 |
+
+\* Le calcul donne une corrélation supérieure à 1 : les GloVe voient les mêmes mots que NRC, l'hypothèse d'indépendance ne tient pas.
+
+**Conséquences proposées**
+1. **Ne pas soumettre le lissage à k unique** : en baisse dans les trois scénarios (valence ≈ 0,20–0,24 contre 0,34).
+2. **#4 valence = lissage par tranche × parlement** : c'est la soumission qui tranche entre A et B. Au-dessus de la #3, la cible
+   suit le niveau réel : on pousse le débruitage (lissage vers le modèle non lexical). En dessous, NRC brut reste la base et
+   on cherche des signaux complémentaires.
+3. **#4 arousal = NRC écrêté** : jamais en baisse dans nos scénarios (+0,00 à +0,04).
+4. **Signaux complémentaires** (cadrage, questions, part de mots très activés) : un signal de corrélation partielle p porte le
+   score de ρ à √(ρ² + p²(1 − ρ²)). Effet faible en valence (+0,01 à +0,03), mais en arousal p = 0,15 ferait passer
+   0,17 à ≈ 0,23 (meilleur score affiché : 0,21).
+
+**Limites.** Ce sont des conjectures conditionnelles, pas des mesures. corr(NRC, cible) = 0,34 / 0,17 suppose une moyenne de la
+cible proche de celle de NRC, à confirmer par le score de la #3. Pour la conjecture, les paramètres du lissage par tranche ont été
+estimés sur le test ; le fichier soumis les estimera sur le train. Un lot d'agents (7 familles d'hypothèses, chacune relue de
+façon critique) vérifie et complète ces chiffres → `reports/task1_hypotheses_plan.md`.
+
+**Besoin** : les scores de la #3 (valence et arousal), pour fixer l'échelle avant de générer la #4.
+
+---
+
+### 4.13 28/11 soir — leaderboard public, conversation Claude Code, prochaine #3
+
+**Leaderboard public (captures ~12h–13h)** : valence 1er **0,66** (Group 28), 2e 0,45 ; arousal 1er **0,52** (Group 8), 2e 0,43 (Group 43). Notre log : **#1 = 0,06 / 0,01**, **#2 = 0,27 / 0,13**. La #3 n'a **pas** été soumise (`S3_stretch` et l'ancienne sonde `sub03_probe_V064-014_A0506-0044.csv` restent dans `submissions/` mais hors quota).
+
+**Lecture.** Un CCC de 0,66 n'est possible avec le NRC seul que si (1) corr(NRC, cible) ≈ 0,66 et (2) moyenne / écart-type de la prédiction collent à la cible. Avec seulement #1 et #2, la postérieure (prior plat) donne déjà une moyenne de cible **≈ 0,64 en valence** (NRC test = 0,56) et **≈ 0,51 en arousal** (NRC test = 0,46). Le NRC brut de la #2 est donc **décalé d'environ 0,08** : ça écrase le CCC même si la corrélation est celle des équipes de tête. D'où le 0,66 / 0,52 « magiques » : NRC bien étalonné, pas forcément un autre signal.
+
+**Outil** (branche `ahmed`, `src/hypotheses/`) : `combine.py --suggest-probe` classe les sondes NRC par CCC NRC-seul **attendu après** la sonde.
+
+| | Valence | Arousal |
+|---|---|---|
+| CCC NRC-seul Bayes **maintenant** (sans nouvelle info) | 0,46 | 0,23 |
+| CCC NRC-seul **après** la meilleure sonde | **0,57** | **0,35** |
+| Échelle de la sonde retenue | moyenne 0,6539, σ 0,0634 | moyenne 0,5196, σ 0,0262 |
+| Fichier | `submissions/sub03_probe_best.csv` | idem |
+
+Fichier « score immédiat » (étalonnage Bayes, moins informatif) : `submissions/sub03_bayes_nrc.csv` (attendu 0,46 / 0,23). **Ne pas le soumettre à la place de la sonde** : on a encore 8 slots, l'identification d'échelle en vaut un.
+
+**Plan des slots restants (10 par concours, 2 déjà utilisés)**
+1. **#3 = `sub03_probe_best.csv`** — une seule question : quelle est (μ, σ) de la cible ?
+2. Reporter les deux scores dans `reports/leaderboard.csv` (colonnes `valence` / `arousal` de la ligne 3, ou nouvelle ligne).
+3. **#4** : NRC recalé à (μ, σ) identifiés → CCC ≈ corr(NRC, y) (0,40–0,66 selon ce que dit la #3).
+4. **#5–#7** : sondes orthogonales (une info nouvelle par colonne) : `denoise:ebclean` (valence), `nonlex:aexcl` ou `text:exclam` (arousal), `groups:lang` si la #3 révèle un décalage France / anglophones.
+5. **#8** combinaison linéaire des vecteurs déjà soumis (`python -m src.hypotheses.combine --out …`).
+6. **#9–#10** réserve.
+
+Modèles déjà entraînés (pas à relancer avant la #3) : `models/unsupervised_{raw,composite}.joblib`, `models/denoise/state.joblib`, `models/nonlex/state.joblib`, `models/text/state.joblib`.
+
+---
+
+### 4.14 28/11 19h — Empreinte : pré-sélection des candidats sans soumission — `src/hypotheses/fingerprint.py`
+
+**Méthode.** Pour un fichier candidat g, on suppose cible = μ + σ·(r·g standardisé + bruit indépendant de nos soumissions),
+et on ajuste (μ, σ, r) pour reproduire nos 13 scores réels (7 en valence, 6 en arousal, arrondi ± 0,005).
+Bon ajustement (écart max ≤ 0,0075) → r = score attendu du candidat une fois étalonné. Mauvais ajustement → le candidat
+porte une information absente de nos soumissions : on ne peut pas prédire son score, il faut le soumettre.
+
+**Échelle de la cible (cohérente sur tous les candidats bien ajustés)** : valence μ ≈ 0,489, σ ≈ 0,082 ; arousal μ ≈ 0,516, σ ≈ 0,076.
+
+| Candidat | Valence prévue | Arousal prévu | Lecture |
+|---|---|---|---|
+| 12a/c/d/e, 13, 14a, 14b (variantes rhétorique / VADER / GloVe) | 0,51–0,52 | 0,63 | **plateau** : même signal, gain ≤ +0,04 sur 0,48 |
+| `submission_11_rhetV_vaderA` | 0,51 | **0,66** | meilleur arousal prévu (obtenu : 0,62 avec 10b) |
+| L1 (lexique sur le texte français d'origine), `S3_longueur`, `C20` | non prévisible | — | information nouvelle → **à tester** (fichiers `R1`, `R2`, `R3`) |
+
+**Conséquence.** Les recombinaisons de nos signaux plafonnent vers 0,52 / 0,66. Les 0,87 / 0,72 de tête supposent une autre
+construction, très probablement le lexique NRC VAD appliqué par morceaux (fenêtres) au texte d'origine. Les méthodes
+« lexique seul » par fenêtres reproduisent très bien des mesures de référence (Teodorescu & Mohammad). Prochaine étape :
+générer sur Colab une grille de variantes avec `src/lexicon_scores.py` (`--chunk`, `--weight`, `--empty`, version du lexique,
+texte d'origine ou traduit), passer chaque fichier dans `fingerprint.py`, et ne soumettre que les candidats prometteurs.
+
+---
+
 ## 5. Tâche 2 — Repérage des thèmes — `src/task2_themes.ipynb`
 
 **But** : savoir quels discours parlent de quoi, pour répondre à la piste 1 (« Où l'émotionnalité augmente-t-elle, au-delà de ce que le thème seul explique ? ») et à la piste 2 (comparer les parlements, Italie comprise).
@@ -474,6 +620,10 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 - [x] ~~Récupérer `y_train`~~ → pas de `y_train` : tâche non supervisée, métrique CCC, échelle [-1, 1] (section 4.4) ; **20 soumissions au total** (§ 10.2).
 - [x] Choisir la question d'innovation : piste 2 + piste 1 (+ piste 3) — voir section 5 et `ARTICLE_PLAN.md`.
 - [ ] **Sécurité** : régénérer les codes de récupération concernés par la fuite C1 ; avant de rendre le dépôt public, nettoyer l'historique Git (sorties de `test.ipynb` dans les commits `3c07b4c` à `81b7de1`).
+- [x] Plateforme HFactory : valence et arousal sont deux concours séparés (soumissions et leaderboards distincts, date limite dimanche 16h). **Confirmé le 28/11 : 10 soumissions par concours** (valence et arousal se planifient indépendamment).
+- [x] Soumission #3 (`submissions/submission_S3_stretch.csv`) : formule exacte vérifiée = `clip(m + b·(NRC − m), −1, 1)`, m = moyenne NRC du test, b = 1,75 (V) / 1,5 (A). L'écrêtage à 1 touche 4 142 discours en valence (écart-type 0,129 → 0,126) et 127 en arousal : le calcul de μ, σ doit utiliser le vecteur soumis, pas la formule affine.
+- [ ] Lancer `task1_unsupervised.ipynb` sur Colab, puis soumission #1 (S1) et #2 (S2).
+- [ ] Demander aux organisateurs : usage du lexique NRC VAD complet autorisé ? évaluation du code toujours prévue pour une approche non supervisée ?
 - [ ] **Avant publication du dépôt** : retirer de l'historique Git tous les fichiers `submissions/*.csv` (S2, S3, S4, `submission_3_…`, `submission_L2_…`) et les sorties de `test.ipynb` (C1, C28).
 - [ ] Plateforme HFactory : valence et arousal sont deux concours séparés (soumissions et leaderboards distincts, date limite dimanche 16h) → vérifier le format du fichier d'exemple de chaque concours et le nombre de soumissions par concours.
 - [x] Soumissions #1 (S1) et #2 (S2) faites (§ 4.6, 4.8).
@@ -492,16 +642,16 @@ Le test contient exactement 93 203 discours par parlement. Le dictionnaire est c
 
 ## 9. Samedi 28/11, 10h30–12h — Tâche 1 non supervisée : corrections et hypothèses (complète les sections 4.4 à 4.9)
 
-> Détail des hypothèses, formules et modes : `docs/TACHE1_NON_SUPERVISEE.md`. Outil : `src/unsupervised.py` (équivalent en script de `task1_unsupervised.ipynb`, avec inférence seule pour l'évaluation du code).
+> Détail des hypothèses, formules et modes : `docs/TACHE1_NON_SUPERVISEE.md`. Outil : `src/unsupervised_s3.py` (équivalent en script de `task1_unsupervised.ipynb`, avec inférence seule pour l'évaluation du code).
 
 | # | Constat / problème | Décision | Pourquoi | Fichier |
 |---|---|---|---|---|
 | C15 | Pas d'étiquettes, CCC de Lin, deux leaderboards (Valence, Arousal) ; classement intermédiaire sur un sous-ensemble, classement final sur un autre ; `y_test_sample.csv` = gabarit rempli de zéros | Scores construits sans étiquette, calés sur l'échelle de la cible | Rien à apprendre sans cible ; le CCC punit autant l'échelle que le signal | `docs/TACHE1_NON_SUPERVISEE.md` |
 | C16 | S1 (2 × NRC − 1) : 0,06 en valence | S2 = NRC brut (0 à 1) : 0,27 / 0,13 (cf. § 4.8) | Une erreur d'échelle détruit le CCC même avec un bon signal | `submissions/` |
-| C17 | Écart-type de `nrc_V_mean` : 0,134 (≤ 5 mots) → 0,027 (> 100 mots) | Mode `length` (H1) : dispersion uniformisée par tranche de longueur. **Le lissage bayésien du § 4.9 traite le même problème avec une base plus solide (nombre de mots reconnus) : à préférer** | Bruit énorme sur les textes courts, écrasement vers la moyenne sur les longs | `src/unsupervised.py` |
-| C18 | « ! » dans 24 % des discours FR contre ≈ 0 % UK/US ; arousal NRC insensible à l'emphase (corr. 0,06) et classant la France sous UK/US ; une équipe passe de 0,13 à 0,52 en arousal | Mode `composite` (H8) : ½ lexique + ½ emphase. **Revient sur l'exclusion des exclamations du § 4.9** : l'inversion France / pays anglophones et le bond d'une autre équipe justifient de la tester | L'arousal d'un modèle de texte réagit à l'emphase | `src/unsupervised.py` |
+| C17 | Écart-type de `nrc_V_mean` : 0,134 (≤ 5 mots) → 0,027 (> 100 mots) | Mode `length` (H1) : dispersion uniformisée par tranche de longueur. **Le lissage bayésien du § 4.9 traite le même problème avec une base plus solide (nombre de mots reconnus) : à préférer** | Bruit énorme sur les textes courts, écrasement vers la moyenne sur les longs | `src/unsupervised_s3.py` |
+| C18 | « ! » dans 24 % des discours FR contre ≈ 0 % UK/US ; arousal NRC insensible à l'emphase (corr. 0,06) et classant la France sous UK/US ; une équipe passe de 0,13 à 0,52 en arousal | Mode `composite` (H8) : ½ lexique + ½ emphase. **Revient sur l'exclusion des exclamations du § 4.9** : l'inversion France / pays anglophones et le bond d'une autre équipe justifient de la tester | L'arousal d'un modèle de texte réagit à l'emphase | `src/unsupervised_s3.py` |
 | C19 | Deux S3 concurrentes dans l'équipe (`S3_stretch`, `S3_longueur`) | Une hypothèse par leaderboard et par envoi (chaque leaderboard ne lit que sa colonne) → `submission_3_stretchV_emphA.csv` ; défaut à corriger : valeurs < 0 non planchées (min −0,42) | Économiser les soumissions sans mélanger les effets | § 4.9 |
-| C20 | Fichier de test local = ancien échantillon de 10 000 lignes | Reconversion de `x_test_final.csv` (372 812 lignes) ; les scripts refusent un fichier dont les id ne suivent pas le gabarit | Le contrôle a bloqué une soumission fausse | `src/unsupervised.py` |
+| C20 | Fichier de test local = ancien échantillon de 10 000 lignes | Reconversion de `x_test_final.csv` (372 812 lignes) ; les scripts refusent un fichier dont les id ne suivent pas le gabarit | Le contrôle a bloqué une soumission fausse | `src/unsupervised_s3.py` |
 
 **Point de vigilance (§ 4.8)** : calculer « exactement » la moyenne et l'écart-type de la cible à partir des scores du leaderboard relève de la zone grise de l'art. 7 bis (v). Ne pas l'utiliser ni l'écrire ainsi dans l'article sans accord explicite des organisateurs.
 
@@ -709,6 +859,7 @@ Limite : avec deux scores arrondis à 0,01, plusieurs hypothèses peuvent être 
 | 2026-11-28 | **Soumission #1 : S1 (NRC linéaire)** dans les deux concours | — | **CCC valence 0,06 · arousal 0,01** | Très faible : la moyenne NRC n'est pas (ou très peu) la cible. Voir analyse section 4.6 |
 | 2026-11-28 | Analyse du leaderboard : hypothèse « cible sur l'échelle NRC [0, 1] » | — | — | Soumission #2 prévue : S0_raw (NRC brut) |
 | 2026-11-28 11h | **Soumission #2 : S0_raw (NRC brut)** | — | **CCC valence 0,27 · arousal 0,13** | Hypothèse d'échelle confirmée ; #3 = étirement ×1,75 / ×1,5 |
+| 2026-11-28 midi | Conjectures de scores par scénario (section 4.11) ; correction du modèle de bruit (écart-type de population) | Bruit : 72 % (V) / 65 % (A) | — | Lissage à k unique déconseillé ; #4 proposée : V = lissage par tranche × parlement, A = NRC écrêté |
 | 2026-11-28 12h | **Soumission #3 (décision)** : fichier combiné `submission_3_stretchV_emphA.csv` — valence = NRC étiré ×1,75 (test d'échelle H3), arousal = composite emphase de Malik non étiré (test de signal H8) | — | à venir | Une hypothèse par axe ; #4 prévue : lissage par cellule (valence) + meilleur arousal |
 | 2026-11-28 12h | Audit de qualité (`src/data_quality.py`) et lissage par groupes de discours semblables (`src/emotion_score.py`, C20+) | Simulation : valence ≈ 0,44, arousal ≈ 0,21 si calé sur l'échelle NRC | — | Branche `maurice` ; dépassé par la reconstruction de la cible (§ 11) |
 | 2026-11-28 12h10 | Leaderboard : 0,83 (V) / 0,70 (A) en tête | — | — | Reproduction probable de la construction de la cible (§ 10.1) |

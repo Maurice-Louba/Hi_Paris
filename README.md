@@ -27,7 +27,7 @@ Les fichiers des organisateurs ne sont **jamais** versionnés (confidentiels, r�
 | Étape | Fichier | Ce qu'il fait |
 |---|---|---|
 | 1 | `src/test.ipynb` | CSV → Parquet (float32) + vérification ligne à ligne |
-| 2 | `src/unsupervised.py` | **Tâche 1 (non supervisée, depuis le 28/11)** : `fit` sur le train sans étiquette, puis `predict` = inférence seule (évaluation du code). Stratégie : `docs/TACHE1_NON_SUPERVISEE.md` |
+| 2 | `src/unsupervised_s3.py` | **Tâche 1 (non supervisée, depuis le 28/11)** : `fit` sur le train sans étiquette, puis `predict` = inférence seule (évaluation du code). Stratégie : `docs/TACHE1_NON_SUPERVISEE.md` |
 | 3 | `src/task1_pipeline.ipynb`, `src/predict.py` | Pipeline supervisé préparé avant l'annonce « pas d'étiquettes » ; conservé pour mémoire |
 | 4 | `src/task2_themes.ipynb` | Tâche 2 : repérage des thèmes, régressions à effets fixes (section 10), robustesse |
 

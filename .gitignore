@@ -9,11 +9,7 @@ data/
 Hi!ckathon-Challenge/
 Hi!ckathon2026-Participants/
 submissions/
-*.zip
-*.joblib
-inference/
-task1_outputs/
-task2_outputs/
+models/
 
 # --- Environment / caches ---
 .venv/
