@@ -25,3 +25,9 @@ __pycache__/
 # NRC VAD lexicon (non-commercial licence): never commit
 lexiques/
 *NRC-VAD*
+
+# --- local model artefacts (large or experimental) ---
+models/emotion_score_*/
+*.joblib
+models/distant/
+models/w2v/

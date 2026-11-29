@@ -1,0 +1,16 @@
+fichier,valence,arousal
+submissions/submission_S1_linear.csv,0.06,0.01
+submissions/submission_S2_nrc_raw.csv,0.27,0.13
+submissions/sub_L_q90V_chunk10A.csv,0.04,-0.01
+submissions/submission_4_blendV_emphA.csv,0.33,0.33
+submissions/submission_6_calibrated.csv,0.43,0.42
+submissions/submission_9b_malikV_emphrecalA.csv,0.48,0.39
+submissions/submission_10b_rhetV_exclA.csv,,0.62
+submissions/submission_12b_domq10V_optA.csv,0.47,
+submissions/submission_13_gloveV_optA.csv,0.44,
+submissions/submission_18_vaderV_exclA.csv,0.48,0.61
+submissions/submission_20_bestmix.csv,0.52,0.66
+submissions/submission_25_weighted3new.csv,0.54,0.69
+submissions/submission_27_diag_frconst.csv,0.24,0.05
+submissions/submission_32_groupopt.csv,,0.73
+submissions/submission_33_pragmatic_EN.csv,0.50,
