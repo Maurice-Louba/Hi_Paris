@@ -43,6 +43,7 @@ PROBES = {  # scored file name -> ingredient added once that file has a valence 
     "submission_41_probe_short.csv": "short=parquet:submissions/_short_contrast.parquet#c_short",
     "submission_37_probe_uk_vs_us.csv": "ukus=parquet:submissions/_source_contrasts.parquet#c3_uk_vs_us",
     "_delmat_62_withinUK.csv": "withinUK=file:submissions/_delmat_62_withinUK.csv",
+    "_delmat_63_contrastANvsSEN.csv": "anvssen=file:submissions/_delmat_63_contrastANvsSEN.csv",
 }
 
 
